@@ -119,8 +119,8 @@ footer{padding-block:28px 40px; border-top:1px solid var(--rule); color:var(--mu
     <a class="btn" href="https://arxiv.org/abs/2611.30305">arXiv:2611.30305</a>
   </div>
   <figure class="figure">
-    <img src="assets/fig1_concept.png" width="2100" height="855" alt="A periodic stack of patterned layers solved as one batch, modal RCWA with one eigendecomposition per solve, and SPECTRA-RCWA with batched matrix products that are smooth at cutoff">
-    <figcaption>One objective over many wavelengths, angles and polarisations as one batch of matrix products, with no eigendecomposition. (a) A periodic stack of patterned layers, each cut into steps of thickness h. (b) Modal RCWA diagonalises the layer matrix A = PQ, one solve at a time, as VΛV⁻¹; its propagation constants are square roots of the eigenvalues λ, which are singular at the cutoff of an order (λ = 0), and so is the gradient. (c) SPECTRA-RCWA forms C, S and G for all B solves at once by matrix products. These are entire functions of A, smooth at the cutoff.</figcaption>
+    <img src="assets/fig1_concept.png" width="2100" height="1065" alt="Modal RCWA with one eigendecomposition per solve leaves the GPU mostly idle; SPECTRA-RCWA solves the whole batch by matrix products; thick layers by doubling; time and memory against other GPU RCWA codes">
+    <figcaption>Where the speed comes from. (a) Modal RCWA diagonalises the layer matrix A of each solve as VΛV⁻¹, one solve after another, and most of the GPU waits. (b) SPECTRA-RCWA forms C, S and G for all B solves at once by matrix products, which keep the GPU busy; these are entire functions of A, smooth at the cutoff. (c) Thick layers are joined by doubling in log₂N products. (d) Value and gradient of 144 solves and peak memory on one RTX 5090 against other GPU RCWA codes (* timed on 16 solves and multiplied by 9).</figcaption>
   </figure>
 </div>
 
