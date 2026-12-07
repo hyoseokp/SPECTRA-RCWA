@@ -119,8 +119,8 @@ footer{padding-block:28px 40px; border-top:1px solid var(--rule); color:var(--mu
     <a class="btn" href="https://arxiv.org/abs/2611.30305">arXiv:2611.30305</a>
   </div>
   <figure class="figure">
-    <img src="assets/fig1_concept.png" width="2100" height="1065" alt="Modal RCWA with one eigendecomposition per solve, one solve after another; SPECTRA-RCWA solves the whole batch by matrix products; thick layers by doubling; time and memory against other GPU RCWA codes">
-    <figcaption>Where the speed comes from. (a) Modal RCWA diagonalises the layer matrix A of each solve as VΛV⁻¹, one solve after another. (b) SPECTRA-RCWA forms C, S and G for all B solves at once by matrix products; these are entire functions of A, smooth at the cutoff. (c) Thick layers are joined by doubling in log₂N products. (d) Value and gradient of 144 solves and peak memory on one RTX 5090 against other GPU RCWA codes (* timed on 16 solves and multiplied by 9).</figcaption>
+    <img src="assets/fig1_concept.png" width="2100" height="915" alt="Modal RCWA with one eigendecomposition per solve, one solve after another, against SPECTRA-RCWA: cosine, sine and G series of the layer matrix, smooth at a cutoff, all solves in one batch of matrix products, thick layers by doubling">
+    <figcaption>All solves of an objective as one batch of matrix products. (a) Modal RCWA diagonalises the layer matrix A = VΛV⁻¹ and propagates each mode with the square root of its eigenvalue; SPECTRA-RCWA builds the exact transfer matrix from C, S and G, power series in A that stay smooth at the cutoff of an order, with products 8 times cheaper and matrices 4 times smaller. (b) Modal codes decompose A one solve after another; SPECTRA-RCWA propagates all B solves in one batch, joins thick layers by doubling and takes the gradient from one adjoint field.</figcaption>
   </figure>
 </div>
 
