@@ -49,7 +49,7 @@ def environment() -> dict:
 
 
 def example_problem(name: str) -> dict:
-    """A complete problem to edit into the user's structure. Names: lamellar_grating, pillar_array, hexagonal_pillars, slab, two_layer_grating."""
+    """A complete problem to edit into the user's structure. Names: lamellar_grating, pillar_array, hexagonal_pillars, slab, two_layer_grating, anisotropic_grating."""
     return P.example(name)
 
 

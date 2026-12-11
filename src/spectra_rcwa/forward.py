@@ -27,9 +27,10 @@ import warnings
 from dataclasses import dataclass
 from typing import Callable, Sequence, Union
 
+import numpy as np
 import torch
 
-from . import adjoint, blocks, lapack, matfun
+from . import adjoint, anisotropy, blocks, lapack, matfun
 from .boundary import boundary_direct, transmitted_smatrix
 from .config import DEFAULT, SolverConfig
 from .geometry import BDD, SolveGeometry, build_geometry, reciprocal, truncated_orders
@@ -50,7 +51,15 @@ def _take(x: torch.Tensor, *index) -> torch.Tensor:
 
 
 def _eps(value: Permittivity, wl_um: float) -> complex:
-    return complex(value(wl_um) if callable(value) else value)
+    v = anisotropy.material(value(wl_um) if callable(value) else value)
+    if isinstance(v, np.ndarray):
+        raise ValueError("the superstrate and the substrate are isotropic: give eps_in and eps_out as numbers")
+    return v
+
+
+def _material(value: Permittivity, wl_um: float):
+    """A complex number, or a 3 x 3 complex array for a tensor that is not a multiple of the identity."""
+    return anisotropy.material(value(wl_um) if callable(value) else value)
 
 
 @dataclass(frozen=True)
@@ -69,6 +78,10 @@ class Stack:
     lattice.  ``truncation`` picks the orders kept ("auto": rectangular at 90 degrees, circular otherwise; see
     :func:`spectra_rcwa.geometry.truncated_orders`).  An oblique lattice has efficiencies, fields and their
     gradients, but no wells and no Li rule.
+
+    ``eps_design`` and ``eps_fill`` may be 3 x 3 permittivity tensors (in x, y, z; or callables returning one), mixed by the density component by
+    component (:mod:`spectra_rcwa.anisotropy`).  A tensor without xz, yz, zx, zy components (diagonal, or turned about z) keeps the 2N layer
+    matrices and the adjoint gradient; a full tensor needs 4N matrices and its gradient comes from autograd.  The superstrate and the substrate are isotropic.
     """
 
     period_um: tuple[float, float]
@@ -187,20 +200,32 @@ class ColorRouterForward:
         self.ray_weight = torch.tensor([r.weight for r in self.rays], dtype=self.rdt, device=self.device)
 
         cdt = self.cdt
-        self.eps_bg = torch.tensor([_eps(stack.eps_fill, w / 1000) for w in self.wavelengths_nm], dtype=cdt,
-                                   device=self.device)
-        self.eps_design = torch.tensor([_eps(stack.eps_design, w / 1000) for w in self.wavelengths_nm], dtype=cdt,
-                                       device=self.device)
-        if bool((self.eps_bg.imag < 0).any()) or bool((self.eps_design.imag < 0).any()):
-            raise ValueError("Im(eps) < 0 is gain in the exp(-i w t) convention used here; write an absorbing index as n + ik")
-
-        pairs = list(zip(self.eps_bg.tolist(), self.eps_design.tolist()))            # wavelengths with the same permittivities share their matrices
+        mats = [(_material(stack.eps_fill, w / 1000), _material(stack.eps_design, w / 1000)) for w in self.wavelengths_nm]
+        self.anisotropy = anisotropy.kind([m for pair in mats for m in pair])          # None, "in_plane" or "full"
+        if self.anisotropy is None:
+            self.eps_bg = torch.tensor([f for f, _ in mats], dtype=cdt, device=self.device)
+            self.eps_design = torch.tensor([d for _, d in mats], dtype=cdt, device=self.device)
+            if bool((self.eps_bg.imag < 0).any()) or bool((self.eps_design.imag < 0).any()):
+                raise ValueError("Im(eps) < 0 is gain in the exp(-i w t) convention used here; write an absorbing index as n + ik")
+            pairs = list(zip(self.eps_bg.tolist(), self.eps_design.tolist()))        # wavelengths with the same permittivities share their matrices
+        else:
+            if any(anisotropy.gain(m) for pair in mats for m in pair):
+                raise ValueError("a permittivity tensor with gain: in the exp(-i w t) convention (eps - eps^H) / 2i must be positive semidefinite")
+            if min(self.orders) > 0 and config.factorization in ("li", "normal"):
+                raise ValueError("an anisotropic crossed grating uses Laurent's rule (factorization 'auto' or 'laurent'); Li's rule is for 1D gratings")
+            if config.boundary != "entire":
+                raise ValueError("anisotropic layers need boundary='entire'")
+            full = [[anisotropy.as_tensor(m) for m in pair] for pair in mats]
+            self.eps_bg = torch.tensor(np.stack([f for f, _ in full]), dtype=cdt, device=self.device)
+            self.eps_design = torch.tensor(np.stack([d for _, d in full]), dtype=cdt, device=self.device)
+            pairs = [(tuple(f.ravel()), tuple(d.ravel())) for f, d in full]
         first = sorted({p: i for i, p in reversed(list(enumerate(pairs)))}.values())
         self.eps_first = torch.tensor(first, device=self.device)
         self.eps_of = torch.tensor([first.index(pairs.index(p)) for p in pairs], device=self.device)
 
         # Toeplitz gather indices of the permittivity convolution matrix
         gx, gy = torch.tensor(self.order_list, device=self.device).unbind(1)
+        self.order_dx, self.order_dy = gx[:, None] - gx[None, :], gy[:, None] - gy[None, :]
         self.conv_ix = (gx[:, None] - gx[None, :]) % self.shape[0]
         self.conv_iy = (gy[:, None] - gy[None, :]) % self.shape[1]
         self.li_mx = (torch.arange(2 * ox + 1, device=self.device)[:, None] - torch.arange(2 * ox + 1, device=self.device)[None, :]) % self.shape[0]
@@ -255,7 +280,10 @@ class ColorRouterForward:
 
     def _econv_of(self, densities: torch.Tensor, eps_bg: torch.Tensor, eps_design: torch.Tensor):
         """Permittivity matrices per (density, wavelength), row d * L + lambda: [E_xx, E_yy] [rows, 2, N, N], or [E_xx, E_yy, E_xy = E_yx] with the
-        rule "normal", and E^-1 = [[eps]]^-1 (for E_zz).  The rule is SolverConfig.factorization (see :class:`spectra_rcwa.config.SolverConfig`)."""
+        rule "normal", and E^-1 = [[eps]]^-1 (for E_zz).  The rule is SolverConfig.factorization (see :class:`spectra_rcwa.config.SolverConfig`).
+        Anisotropic materials: :meth:`_aniso_econv`."""
+        if self.anisotropy is not None:
+            return self._aniso_econv(densities, eps_bg, eps_design)
         rho = densities.to(self.cdt)
         eps_map = eps_bg[None, :, None, None] + rho[:, None] * (eps_design - eps_bg)[None, :, None, None]
         spec = (torch.fft.fft2(eps_map) / (self.shape[0] * self.shape[1])).reshape(-1, *self.shape)
@@ -277,6 +305,41 @@ class ColorRouterForward:
         exx = _take(fx, self.conv_iy, gx[:, None], gx[None, :])
         eyy = _take(fy, self.conv_ix, gy[:, None], gy[None, :])
         return torch.stack((exx, eyy), 1), lapack.inv(e)
+
+    def _aniso_normal(self):
+        """The axis across the edges of a 1D grating for Li's rule (0: orders along x only, 1: along y only), or None for Laurent's rule."""
+        ox, oy = self.orders
+        if self.config.factorization == "laurent" or min(ox, oy) > 0 or max(ox, oy) == 0:
+            return None
+        return 0 if oy == 0 else 1
+
+    def _aniso_finish(self, e9):
+        """(E [rows, 4, N, N] (xx, yy, xy, yx) or [rows, 8, N, N] (also xz, yz, zx, zy), E_zz^-1) of the matrices of :func:`spectra_rcwa.anisotropy.effective`."""
+        return anisotropy.finish(e9, self.anisotropy == "full")
+
+    def _aniso_econv(self, densities: torch.Tensor, eps_bg: torch.Tensor, eps_design: torch.Tensor):
+        """Permittivity matrices of anisotropic materials per (density, wavelength) from samples, row d * L + lambda; eps_bg, eps_design [L, 3, 3].
+        Li's rule of a 1D grating is applied to each line of samples across the edges, and the matrices are averaged over the lines."""
+        rho = densities.to(self.cdt)
+        emap = eps_bg[None, :, :, :, None, None] + rho[:, None, None, None] * (eps_design - eps_bg)[None, :, :, :, None, None]
+        emap = emap.reshape(-1, 3, 3, *self.shape)
+        rows, (sx, sy) = emap.shape[0], self.shape
+        normal = self._aniso_normal()
+        lines = 1
+        if normal == 0 and sy > 1:
+            emap, lines = emap.permute(0, 4, 1, 2, 3).reshape(-1, 3, 3, sx, 1), sy
+        elif normal == 1 and sx > 1:
+            emap, lines = emap.permute(0, 3, 1, 2, 4).reshape(-1, 3, 3, 1, sy), sx
+        h, w = emap.shape[-2:]
+        ix, iy = self.order_dx % h, self.order_dy % w
+
+        def toe(f):
+            return _take(torch.fft.fft2(f(lambda i, j: emap[:, i, j])) / (h * w), ix, iy)
+
+        e9 = anisotropy.effective(toe, normal)
+        if lines > 1:
+            e9 = e9.reshape(rows, lines, *e9.shape[1:]).mean(1)
+        return self._aniso_finish(e9)
 
     def _tensor(self, densities: torch.Tensor):
         """Toeplitz matrices [D, 3, N, N] of the normal tensor of densities [D, H, W]."""
@@ -309,8 +372,9 @@ class ColorRouterForward:
         e = e_all[g.lam_index]
         exx, eyy = e[:, 0], e[:, 1]
         kx, ky = g.kx, g.ky
-        exy = e[:, 2] if e.shape[1] == 3 else torch.zeros_like(exx)
-        q = torch.cat((torch.cat((torch.diag_embed(-kx * ky) - exy, torch.diag_embed(kx ** 2) - eyy), -1),
+        exy = e[:, 2] if e.shape[1] >= 3 else torch.zeros_like(exx)
+        eyx = e[:, 3] if e.shape[1] >= 4 else exy
+        q = torch.cat((torch.cat((torch.diag_embed(-kx * ky) - eyx, torch.diag_embed(kx ** 2) - eyy), -1),
                        torch.cat((exx - torch.diag_embed(ky ** 2), torch.diag_embed(ky * kx) + exy), -1)), -2)
         return self._p(einv_all, g), q
 
@@ -321,6 +385,9 @@ class ColorRouterForward:
 
     def _index_phase(self, g: SolveGeometry) -> float:
         """w max(|eps|^(1/2)) over the solves of ``g``: per unit thickness, how fast the field of a propagating order turns in the layer."""
+        if self.anisotropy is not None:                               # the largest singular value of each tensor
+            size = torch.maximum(*(torch.linalg.matrix_norm(x.to(torch.complex128), ord=2) for x in (self.eps_design, self.eps_bg))).amax()
+            return float(size.sqrt() * g.omega.abs().max())
         return float(torch.maximum(self.eps_design.abs(), self.eps_bg.abs()).amax().sqrt() * g.omega.abs().max())
 
     def _prepare(self):
@@ -340,6 +407,8 @@ class ColorRouterForward:
         return float(((g.kx.abs() ** 2 + g.ky.abs() ** 2).amax(1).sqrt() * g.omega.abs()).max())
 
     def _layer_block(self, e_all, einv_all, g: SolveGeometry, thickness: float):
+        if self.anisotropy == "full":
+            return anisotropy.layer_block(self, e_all, einv_all, g, thickness)
         ops = adjoint.LayerOps(e_all[g.lam_index], einv_all[g.lam_index], g.kx, g.ky)
         doublings = blocks.doublings_for(self._max_phase(g) * thickness, self.config)
         return blocks.layer_block(ops, g.omega, thickness, blocks.reference_admittance(g), self.config, doublings)
@@ -350,7 +419,7 @@ class ColorRouterForward:
 
     def layer_block(self, density: torch.Tensor, thickness_um: float, solves=None):
         """S-matrix (T, R) of a patterned layer of uniform thickness (S11 = S22 = T, S12 = S21 = R, each [b, 2N, 2N]) in a fixed
-        reference basis, for all solves or those listed.  It depends on this layer alone: keep it and pass it to stack_field, with the same
+        reference basis, for all solves or those listed; for a full permittivity tensor (T_down, R_top, T_up, R_bottom).  It depends on this layer alone: keep it and pass it to stack_field, with the same
         ``solves``, for as long as the layer does not change."""
         self._prepare()
         e_all, einv_all = self._rows([density])
@@ -359,6 +428,9 @@ class ColorRouterForward:
     def uniform_block(self, eps: Permittivity, thickness_um: float, solves=None):
         """Stored block of a uniform layer of any permittivity (a number, or a callable of the wavelength in um), in closed form per order: :class:`BDD` (T, R)."""
         g = self._solves(0, solves)
+        if any(isinstance(_material(eps, w / 1000), np.ndarray) for w in self.wavelengths_nm):
+            raise ValueError("uniform_block takes an isotropic permittivity; for a uniform anisotropic layer give a constant density to a forward "
+                             "with that material")
         values = torch.tensor([_eps(eps, w / 1000) for w in self.wavelengths_nm], dtype=torch.complex128, device=self.device)
         return blocks.uniform_block(values[g.lam_index], g, float(thickness_um), self.cdt)
 
@@ -401,6 +473,9 @@ class ColorRouterForward:
         """Field at the bottom of a stack for both polarisations, [b, 2N, 2]; with return_top also at its top.  ``layers`` = [(geometry,
         thickness or a stored layer_block)], top first, the geometries differing in the row of the permittivity matrices only (see the top
         of this module).  On a stored block that needs a gradient, autograd goes through the whole stack."""
+        if self.anisotropy == "full" or any(isinstance(layer, tuple) and len(layer) == 4 for _, layer in layers):
+            out, top = anisotropy.solve_stack(self, e_all, einv_all, layers)
+            return (out, top) if return_top else out
         stored = [x for _, layer in layers if isinstance(layer, tuple) for x in layer]
         if self._hand_adjoint() and e_all is not None and not any(torch.is_tensor(x) and x.requires_grad for x in stored):
             keep = torch.is_grad_enabled() and (e_all.requires_grad or einv_all.requires_grad)

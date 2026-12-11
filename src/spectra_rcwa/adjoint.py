@@ -33,13 +33,15 @@ from .kernels.product import baddbmm, matmul
 
 
 class LayerOps:
-    """P and Q of a layer for a batch of solves: e = [E_xx, E_yy] [b, 2, N, N] or [E_xx, E_yy, E_xy = E_yx], einv [b, N, N], kx, ky [b, N].  Without a graph by structure; under autograd dense, because the graph of the
+    """P and Q of a layer for a batch of solves: e = [E_xx, E_yy] [b, 2, N, N], [E_xx, E_yy, E_xy = E_yx] or [E_xx, E_yy, E_xy, E_yx] (in-plane
+    anisotropy), einv [b, N, N] (E_zz^-1), kx, ky [b, N].  Without a graph by structure; under autograd dense, because the graph of the
     products by structure would hold far more."""
 
     def __init__(self, e, einv, kx, ky):
         self.e, self.einv = e, einv
         self.exx, self.eyy = e[:, 0], e[:, 1]
-        self.exy = e[:, 2] if e.shape[1] == 3 else None
+        self.exy = e[:, 2] if e.shape[1] >= 3 else None
+        self.eyx = e[:, 3] if e.shape[1] >= 4 else self.exy
         self.kx, self.ky = kx.real, ky.real                            # the transverse wave vector is real
         self.n = kx.shape[-1]
         self.fused = e.is_cuda and e.dtype == torch.complex64 and not torch.is_grad_enabled()
@@ -50,21 +52,22 @@ class LayerOps:
             eye = torch.eye(self.n, dtype=e.dtype, device=e.device).expand_as(einv)
             self.p = torch.cat((torch.cat((kxc * einv * kyr, eye - kxc * einv * kxr), -1), torch.cat((kyc * einv * kyr - eye, -kyc * einv * kxr), -1)), -2)
             exy = self.exy if self.exy is not None else torch.zeros_like(self.exx)
-            self.q = torch.cat((torch.cat((torch.diag_embed((-kx * ky).to(e.dtype)) - exy, torch.diag_embed((kx ** 2).to(e.dtype)) - self.eyy), -1),
+            eyx = self.eyx if self.eyx is not None else exy
+            self.q = torch.cat((torch.cat((torch.diag_embed((-kx * ky).to(e.dtype)) - eyx, torch.diag_embed((kx ** 2).to(e.dtype)) - self.eyy), -1),
                                 torch.cat((self.exx - torch.diag_embed((ky ** 2).to(e.dtype)), torch.diag_embed((ky * kx).to(e.dtype)) + exy), -1)), -2)
 
     def e_left(self, x1, x2):
         """(E_yy x2 + E_yx x1, E_xx x1 + E_xy x2)."""
         u1, u2 = self.eyy @ x2, self.exx @ x1
         if self.exy is not None:
-            u1, u2 = torch.baddbmm(u1, self.exy, x1), torch.baddbmm(u2, self.exy, x2)
+            u1, u2 = torch.baddbmm(u1, self.eyx, x1), torch.baddbmm(u2, self.exy, x2)
         return u1, u2
 
     def eh_left(self, x1, x2):
         """(E_xx^H x2 - E_yx^H x1, E_yy^H x1 - E_xy^H x2)."""
         u1, u2 = self.exx_h @ x2, self.eyy_h @ x1
         if self.exy is not None:
-            u1, u2 = torch.baddbmm(u1, self.exy_h, x1, alpha=-1.0), torch.baddbmm(u2, self.exy_h, x2, alpha=-1.0)
+            u1, u2 = torch.baddbmm(u1, self.eyx_h, x1, alpha=-1.0), torch.baddbmm(u2, self.exy_h, x2, alpha=-1.0)
         return u1, u2
 
     def q_left(self, x):
@@ -103,14 +106,14 @@ class LayerOps:
         kxc, kyc = kx[:, :, None], ky[:, :, None]
         m1, m2 = kxc * self.exx, kyc * self.eyy
         if self.exy is not None:
-            m1, m2 = m1 + kyc * self.exy, m2 + kxc * self.exy
+            m1, m2 = m1 + kyc * self.eyx, m2 + kxc * self.exy
         m = torch.cat((matmul(self.einv, m1), matmul(self.einv, m2)), 2)               # [b, N, 2N]
         a = torch.cat((-kxc * m, -kyc * m), 1)
         a[:, :n, :n] += self.exx
         a[:, n:, n:] += self.eyy
         if self.exy is not None:
             a[:, :n, n:] += self.exy
-            a[:, n:, :n] += self.exy
+            a[:, n:, :n] += self.eyx
         d = a.diagonal(dim1=1, dim2=2)
         d[:, :n] -= ky * ky
         d[:, n:] -= kx * kx
@@ -376,7 +379,7 @@ def _order(x, tol):
 
 
 def _layer_gradient(seg, e_pl, h_pl, a_pl, b_pl, g_e, g_einv, cfg):
-    """Add the integral over a layer, from its planes (each [b, 2N, 2], top to bottom), to the gradients with respect to [E_xx, E_yy] and E^-1."""
+    """Add the integral over a layer, from its planes (each [b, 2N, 2], top to bottom), to the gradients with respect to [E_xx, E_yy(, E_xy(, E_yx))] and E^-1."""
     ops, n = seg.ops, seg.ops.n
     dt = ops.e.dtype
     nodes = cfg.adjoint_nodes if dt == torch.complex64 else 16        # for a step of ADJOINT_STEP, and in proportion beyond it
@@ -390,6 +393,7 @@ def _layer_gradient(seg, e_pl, h_pl, a_pl, b_pl, g_e, g_einv, cfg):
     es, wh, bs, wa = [ee], [], [bb], []
     einv_h, ops.exx_h, ops.eyy_h = ops.einv.mH, ops.exx.mH, ops.eyy.mH
     ops.exy_h = ops.exy.mH if ops.exy is not None else None
+    ops.eyx_h = ops.eyx.mH if ops.eyx is not None else None
     kx, ky = ops.kx, ops.ky
     if ops.fused:
         per = 2 * n * ee.shape[2]
@@ -452,7 +456,9 @@ def _layer_gradient(seg, e_pl, h_pl, a_pl, b_pl, g_e, g_einv, cfg):
     b1, b2, e1, e2 = bn[:, :n], bn[:, n:], en[:, :n], en[:, n:]
     bw1, bw2 = b1 * w, b2 * w
     parts = [bw2 @ e1.mH, -(bw1 @ e2.mH)]
-    if ops.exy is not None:
+    if ops.e.shape[1] == 4:                                            # E_xy and E_yx apart
+        parts += [bw2 @ e2.mH, -(bw1 @ e1.mH)]
+    elif ops.exy is not None:
         parts.append(torch.baddbmm(bw2 @ e2.mH, bw1, e1.mH, alpha=-1.0))
     g_e.index_add_(0, seg.rows, factor[:, None] * torch.stack(parts, 1))
 

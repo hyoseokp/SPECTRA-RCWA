@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from . import lapack
+from . import anisotropy, lapack
 from .config import DEFAULT
 from .forward import ColorRouterForward, Ray, Stack
 from .geometry import reciprocal, truncated_orders
@@ -50,11 +50,31 @@ EXAMPLES = {
                      layers=[dict(thickness_um=0.3, pattern=dict(type="lamellar", fill_factor=0.4, axis="x", center=0.3)),
                              dict(thickness_um=0.3, pattern=dict(type="lamellar", fill_factor=0.4, axis="x", center=0.6)),
                              dict(thickness_um=0.05, pattern=dict(type="uniform", value=1.0), eps_design=dict(n=2.0, k=0.1))])),
+    "anisotropic_grating": dict(
+        description="1D grating of a uniaxial crystal (n_o 1.55, n_e 1.70, optic axis tilted 45 degrees in x-z), period 1 um, depth 0.5 um, "
+                    "on glass, 633 nm at 20 degrees in the y-z plane",
+        problem=dict(period_um=[1.0, 1.0], fourier_orders=[20, 0], wavelengths_nm=[633.0],
+                     incidence=[dict(theta_deg=20.0, phi_deg=90.0)], eps_in=1.0, eps_out=1.46 ** 2,
+                     eps_design=dict(uniaxial=dict(n_o=1.55, n_e=1.70, axis=[1.0, 0.0, 1.0])), eps_fill=1.0,
+                     layers=[dict(thickness_um=0.5, pattern=dict(type="lamellar", fill_factor=0.5, axis="x"))])),
 }
 
-PERMITTIVITY = {"description": "Relative permittivity: a number, [real, imag], or {'n': index, 'k': extinction} (eps = (n + ik)^2)",
-                "anyOf": [{"type": "number"}, {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
-                          {"type": "object", "properties": {"n": {"type": "number"}, "k": {"type": "number"}}, "required": ["n"]}]}
+SCALAR = {"anyOf": [{"type": "number"}, {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    {"type": "object", "properties": {"n": {"type": "number"}, "k": {"type": "number"}}, "required": ["n"]}]}
+PERMITTIVITY = {"description": "Relative permittivity: a number, [real, imag], or {'n': index, 'k': extinction} (eps = (n + ik)^2). "
+                               "eps_design and eps_fill may also be anisotropic (x, y, z axes; z is the stacking direction): "
+                               "{'tensor': 3 x 3 nested list of permittivities}, {'diagonal': [eps_xx, eps_yy, eps_zz]}, or "
+                               "{'uniaxial': {'n_o', 'n_e' (or 'eps_o', 'eps_e'; each a number or {'n', 'k'}), 'axis': [x, y, z] of the optic axis}}. "
+                               "A tensor without xz and yz parts keeps the fast 2N route; a full tensor takes the 4N route (twice the matrix size).",
+                "anyOf": SCALAR["anyOf"] + [
+                    {"type": "object", "properties": {"tensor": {"type": "array", "minItems": 3, "maxItems": 3,
+                                                                 "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": SCALAR}}},
+                     "required": ["tensor"]},
+                    {"type": "object", "properties": {"diagonal": {"type": "array", "minItems": 3, "maxItems": 3, "items": SCALAR}}, "required": ["diagonal"]},
+                    {"type": "object", "properties": {"uniaxial": {"type": "object", "properties": {
+                        "n_o": SCALAR, "n_e": SCALAR, "eps_o": SCALAR, "eps_e": SCALAR,
+                        "axis": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}}, "required": ["axis"]}},
+                     "required": ["uniaxial"]}]}
 
 SCHEMA = {
     "type": "object",
@@ -114,8 +134,24 @@ def example(name: str) -> dict:
     return copy.deepcopy(EXAMPLES[name]["problem"])
 
 
-def permittivity(value) -> complex:
+def permittivity(value):
+    """A complex number, or a 3 x 3 complex array for an anisotropic material (a tensor that is a multiple of the identity is a number)."""
     if isinstance(value, dict):
+        if "tensor" in value:
+            t = np.array([[permittivity(x) for x in row] for row in value["tensor"]], dtype=complex)
+            return anisotropy.material(t)
+        if "diagonal" in value:
+            return anisotropy.material(np.diag([permittivity(x) for x in value["diagonal"]]))
+        if "uniaxial" in value:
+            u = value["uniaxial"]
+
+            def part(eps_key, n_key):
+                if eps_key in u:
+                    return permittivity(u[eps_key])
+                n = u[n_key]
+                return permittivity(n if isinstance(n, dict) else dict(n=n))
+
+            return anisotropy.material(anisotropy.uniaxial(part("eps_o", "n_o"), part("eps_e", "n_e"), u["axis"]))
         return complex(float(value["n"]), float(value.get("k", 0.0))) ** 2
     if isinstance(value, (list, tuple)):
         return complex(float(value[0]), float(value[1]))
@@ -299,6 +335,8 @@ def _matrices(fwd, pattern: dict, period_um, rho: torch.Tensor):
     orders = torch.tensor(fwd.order_list)
     dm, dn = (orders[:, None] - orders[None, :]).unbind(-1)
     row, col = (dm + 2 * ox).to(fwd.device), (dn + 2 * oy).to(fwd.device)
+    if fwd.anisotropy is not None:
+        return _tensor_matrices(fwd, pattern, period_um, rho, m, n, row, col)
     lo, hi = fwd.eps_bg.to(torch.complex128)[:, None, None], fwd.eps_design.to(torch.complex128)[:, None, None]
     if _pixels(pattern):
         m, n = m.to(fwd.device), n.to(fwd.device)
@@ -325,6 +363,27 @@ def _matrices(fwd, pattern: dict, period_um, rho: torch.Tensor):
         across = lapack.inv(inv[:, row, col])
         e = torch.stack((laurent, across) if along_y else (across, laurent), 1)
     return e.to(fwd.cdt), lapack.inv(laurent.to(fwd.cdt))
+
+
+def _tensor_matrices(fwd, pattern: dict, period_um, rho, m, n, row, col):
+    """:func:`_matrices` for anisotropic materials: every function of the tensor that the rule needs is constant where the pattern is, so its
+    coefficients are exact as well."""
+    lo, hi = fwd.eps_bg.to(torch.complex128), fwd.eps_design.to(torch.complex128)                # [L, 3, 3]
+    if _pixels(pattern):
+        m, n = m.to(fwd.device), n.to(fwd.device)
+        values = lo[..., None, None] + rho.to(torch.complex128) * (hi - lo)[..., None, None]
+
+        def toe(f):
+            return _pixel_coefficients(f(lambda i, j: values[:, i, j]), m, n)[:, row, col]
+    else:
+        one = ((m == 0) & (n == 0)).to(torch.complex128).to(fwd.device)
+        c = coefficients(pattern, period_um, m, n, fwd.stack.lattice_angle_deg).to(fwd.device)
+
+        def toe(f):
+            a, b = f(lambda i, j: lo[:, i, j])[:, None, None], f(lambda i, j: hi[:, i, j])[:, None, None]
+            return (a * one + (b - a) * c)[:, row, col]
+    e, einv = fwd._aniso_finish(anisotropy.effective(toe, fwd._aniso_normal()))
+    return e.to(fwd.cdt), einv.to(fwd.cdt)
 
 
 def cuda_kernels_available() -> bool:
@@ -372,13 +431,24 @@ def check(problem: dict) -> dict:
             for k in ("eps_design", "eps_fill"):
                 if k in layer:
                     eps[f"layer {k}"] = permittivity(layer[k])
+        for k in ("eps_in", "eps_out"):
+            if isinstance(eps[k], np.ndarray):
+                raise ValueError(f"{k}: the superstrate and the substrate are isotropic; an anisotropic film below or above is a uniform layer")
         if eps["eps_in"].imag != 0 or eps["eps_in"].real <= 0:
             errors.append("eps_in (the superstrate) must be real and positive: light comes from a lossless medium")
+        tensors = [k for k, v in eps.items() if isinstance(v, np.ndarray)]
+        if tensors and min(ox, oy) > 0 and rule in ("li", "normal"):
+            errors.append(f"factorization {rule!r} is not available for anisotropic materials ({', '.join(tensors)}) in a crossed grating; use 'auto' (Laurent)")
         for k, v in eps.items():
-            if v.imag < 0:
-                errors.append(f"{k} = {v} has Im(eps) < 0, which is gain in the exp(-i w t) convention; write an absorber as {{'n': n, 'k': k}} with k > 0")
-            if v.real < 0:
+            if anisotropy.gain(v):
+                errors.append(f"{k} = {v} has gain (Im eps < 0, or a tensor whose (eps - eps^H) / 2i is not positive semidefinite) in the exp(-i w t) "
+                              "convention; write an absorber as {'n': n, 'k': k} with k > 0")
+            herm = anisotropy.as_tensor(v)
+            if np.linalg.eigvalsh((herm + herm.conj().T) / 2).min() < 0:
                 warnings.append(f"{k} = {v} is metallic: metals converge slowly in the orders, above all in a crossed grating; check convergence_in_orders")
+        if anisotropy.kind(list(eps.values())) == "full":
+            warnings.append("a permittivity tensor with xz or yz parts: those layers take the 4N route (matrices of twice the size) and their gradient comes "
+                            "from autograd")
         incid = problem.get("incidence") or [dict(theta_deg=0.0, phi_deg=0.0)]
         for inc in incid:
             if not 0 <= float(inc.get("theta_deg", 0.0)) < 90:
@@ -463,8 +533,8 @@ def _layers(problem, fwd, densities, exact=True):
         return rho
 
     for layer, rho in zip(problem["layers"], densities):
-        if exact and _uniform(layer):
-            lo, hi = (permittivity(layer.get(k, problem.get(k, 1.0))) for k in ("eps_fill", "eps_design"))
+        lo, hi = (permittivity(layer.get(k, problem.get(k, 1.0))) for k in ("eps_fill", "eps_design"))
+        if exact and _uniform(layer) and not isinstance(lo, np.ndarray) and not isinstance(hi, np.ndarray):
             out.append(fwd.uniform_block(lo + float(layer["pattern"].get("value", 1.0)) * (hi - lo), float(layer["thickness_um"])))
             continue
         if "eps_design" in layer or "eps_fill" in layer:
@@ -534,7 +604,7 @@ def solve(problem: dict, threshold: float = 1e-6) -> dict:
     r = r.reshape(n_wl, n_dir, fwd.n_orders, 2)
     orders = fwd.order_list
     incid = problem.get("incidence") or [dict(theta_deg=0.0, phi_deg=0.0)]
-    lossless = all(permittivity(v).imag == 0 for v in
+    lossless = all(anisotropy.lossless(permittivity(v)) for v in
                    [problem.get("eps_out", 1.0), problem["eps_design"], problem.get("eps_fill", 1.0)]
                    + [layer[k] for layer in problem["layers"] for k in ("eps_design", "eps_fill") if k in layer])
     results = []
