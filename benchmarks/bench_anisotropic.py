@@ -2,7 +2,7 @@
 
 One freeform layer (0.5 um, 64 x 64 design, period 0.6 um x 0.6 um) on glass, 3 wavelengths x 3 directions = 9 solves for both polarisations,
 square orders (o, o).  Materials: index-2 isotropic (2N route), a biaxial crystal turned about z (in-plane anisotropy, 2N route with the adjoint
-gradient) and the same crystal tilted out of the plane (full tensor, 4N route, gradient by autograd).  The eigendecomposition reference solves
+gradient) and the same crystal tilted out of the plane (full tensor, 4N route with its adjoint gradient).  The eigendecomposition reference solves
 the full tensor by torch.linalg.eig of the 4N matrix and one linear system (value only).  Errors: complex64 against complex128 of the same route,
 and the complex128 route against the complex128 eigendecomposition, largest over the efficiencies.
 

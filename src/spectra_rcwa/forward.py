@@ -81,7 +81,7 @@ class Stack:
 
     ``eps_design`` and ``eps_fill`` may be 3 x 3 permittivity tensors (in x, y, z; or callables returning one), mixed by the density component by
     component (:mod:`spectra_rcwa.anisotropy`).  A tensor without xz, yz, zx, zy components (diagonal, or turned about z) keeps the 2N layer
-    matrices and the adjoint gradient; a full tensor needs 4N matrices and its gradient comes from autograd.  The superstrate and the substrate are isotropic.
+    matrices and the adjoint gradient; a full tensor needs 4N matrices (:mod:`spectra_rcwa.anisotropy`), with an adjoint gradient of its own.  The superstrate and the substrate are isotropic.
     """
 
     period_um: tuple[float, float]

@@ -22,7 +22,10 @@ least, so no difference of large numbers is formed.  Such a layer is not symmetr
 
     X = (I - R_b R_t)^-1,  T_d' = T_d X T_d,  R_t' = R_t + T_u R_t X T_d,  T_u' = T_u (I + R_t X R_b) T_u,  R_b' = R_b + T_d X R_b T_u.
 
-The stack is solved from the substrate upwards with the reflection rho below each layer (b = rho a), and its gradient comes from autograd.
+The stack is solved from the substrate upwards with the reflection rho below each layer (b = rho a).  Its gradient comes from one adjoint
+field (:func:`_adjoint`): with lambda' = i w M^H lambda, dJ = Re int i w lambda^H dM psi dz; lambda passes each layer through the adjoint of its
+S-matrix, the trees of the doublings give psi and lambda on the planes between the thin steps, a Taylor series in M from each plane gives them on
+Gauss-Legendre nodes, and the gradient with respect to M, a sum of a few columns, goes on to the E_ij by autograd through M = M0 + U Z V.
 
 Fourier factorisation.  A crossed grating uses Laurent's rule for every component.  A 1D grating uses Li's rule for anisotropic media (L. Li,
 J. Mod. Opt. 45, 1313 (1998)): across the edges, normal to them along n, D_n and the other two components of E are continuous, so with
@@ -37,6 +40,7 @@ from __future__ import annotations
 
 import numpy as np
 import torch
+from torch.autograd.function import once_differentiable
 
 from . import blocks, lapack, matfun
 from .geometry import BDD
@@ -160,66 +164,246 @@ def step_smatrix(m, wh, y0: BDD, cfg):
     return td, -matmul(tu, q21), tu, -matmul(td, p12)
 
 
-def double(s, doublings: int, cfg):
-    """``doublings`` Redheffer products of a block (T_down, R_top, T_up, R_bottom) with itself."""
+def double(s, doublings: int, cfg, tree=None):
+    """``doublings`` Redheffer products of a block (T_down, R_top, T_up, R_bottom) with itself; with a list ``tree``, the halves of each product
+    are appended, thinnest first, as (T_down, R_top, T_up, R_bottom, X)."""
     td, rt, tu, rb = s
     for _ in range(doublings):
         x = matfun.inverse(_shift(-matmul(rb, rt)), cfg.layer_inverse)
+        if tree is not None:
+            tree.append((td, rt, tu, rb, x))
         xtd, xrb = matmul(x, td), matmul(x, rb)
         td, rt, tu, rb = (matmul(td, xtd), rt + matmul(tu, matmul(rt, xtd)), matmul(tu, _shift(matmul(rt, xrb)) @ tu),
                           rb + matmul(td, matmul(xrb, tu)))
     return td, rt, tu, rb
 
 
-def layer_smatrix(e, z, g, thickness: float, y0: BDD, cfg, doublings: int):
-    """(T_down, R_top, T_up, R_bottom) of a layer with a full tensor, in the basis of ``y0``."""
-    m = m_matrix(e, z, g.kx.real, g.ky.real)
-    wh = g.omega[:, None, None] * (thickness / 2 ** doublings)
-    return double(step_smatrix(m, wh, y0, cfg), doublings, cfg)
-
-
 def _dense(x):
     return x.dense() if isinstance(x, BDD) else x
 
 
-def _smatrix(fwd, e_all, einv_all, g, layer):
-    if isinstance(layer, tuple):
-        s = tuple(_dense(x) for x in layer)
-        return s if len(s) == 4 else (s[0], s[1], s[0], s[1])
+def dense_m(e, z, kx, ky):
+    """M of :func:`m_matrix` for e of any number of components: [E_xx, E_yy(, E_xy(, E_yx))] are padded with E_yx = E_xy and zeros."""
+    if e.shape[1] < FULL:
+        zero = torch.zeros_like(e[:, 0])
+        exy = e[:, 2] if e.shape[1] > 2 else zero
+        eyx = e[:, 3] if e.shape[1] > 3 else exy
+        e = torch.stack((e[:, 0], e[:, 1], exy, eyx, zero, zero, zero, zero), 1)
+    return m_matrix(e, z, kx, ky)
+
+
+class _Seg:
+    """A layer in the stack: its S-matrix ``s`` = (T_down, R_top, T_up, R_bottom); for a patterned layer M, the tree of its doubling, the
+    step h and w h max(k, |eps|^(1/2)) / 2 over a half step; from the solve, rho below it, K = (I - R_b rho)^-1, x = K T_d (a below = x a above)
+    and rho on top of it."""
+
+    def __init__(self, s, y0, m=None, tree=None, omega=None, h=0.0, x=0.0):
+        self.s, self.y0, self.m, self.tree, self.omega, self.h, self.x = s, y0, m, tree, omega, h, x
+        self.rho = self.k = self.xd = self.rho_top = self.a_t = self.c_b = None
+
+
+def _segments(fwd, e_all, einv_all, layers, ms, keep):
     from .adjoint import LayerOps
     cfg = fwd.config
-    e, z = e_all[g.lam_index], einv_all[g.lam_index]
-    y0 = blocks.reference_admittance(g)
-    doublings = blocks.doublings_for(max(fwd._max_phase(g), fwd._index_phase(g)) * layer, cfg)
-    if e.shape[1] == FULL:
-        return layer_smatrix(e, z, g, layer, y0, cfg, doublings)
-    t, r = blocks.layer_block(LayerOps(e, z, g.kx, g.ky), g.omega, layer, y0, cfg, doublings)
-    return t, r, t, r
+    segs, mi = [], iter(ms)
+    for g, layer in layers:
+        y0 = blocks.reference_admittance(g)
+        if isinstance(layer, tuple):
+            s = tuple(_dense(x) for x in layer)
+            segs.append(_Seg(s if len(s) == 4 else (s[0], s[1], s[0], s[1]), y0))
+            continue
+        m = next(mi)
+        e, z = e_all[g.lam_index], einv_all[g.lam_index]
+        rate = max(fwd._max_phase(g), fwd._index_phase(g))
+        if e.shape[1] == FULL:                                          # thin steps of at most max_step_phase: the adjoint extrapolates the fields on the planes
+            doublings = max(1, int(np.ceil(np.log2(max(rate * layer / min(cfg.block_step_phase, cfg.max_step_phase), 1.0)))))     # over half a step, and in complex64 a larger one costs 1e-3 in the gradient
+        else:
+            doublings = blocks.doublings_for(rate * layer, cfg)
+        h = layer / 2 ** doublings
+        wh = g.omega[:, None, None] * h
+        tree = [] if keep else None
+        if e.shape[1] == FULL:
+            s = double(step_smatrix(m, wh, y0, cfg), doublings, cfg, tree)
+        else:                                                           # 2N, as a layer of a stack without a full tensor
+            ops = LayerOps(e, z, g.kx, g.ky)
+            c, sc, gc = matfun.cos_sinc(ops.pq(), wh, cfg)
+            t, r, halves = blocks.double_block(*blocks.thin_block(ops, c, sc, gc, wh, y0, cfg), doublings, cfg, keep)
+            s = (t, r, t, r)
+            if keep:
+                tree += [(a, b, a, b, x) for a, b, x in halves]
+        segs.append(_Seg(s, y0, m if keep else None, tree, g.omega.real, h, rate * h / 2.0))
+    return segs
+
+
+class _State:
+    def __init__(self, segs, rho_o, rho_i, x_top):
+        self.segs, self.rho_o, self.rho_i, self.x_top = segs, rho_o, rho_i, x_top
+
+
+def _solve(fwd, e_all, einv_all, layers, ms, keep=False):
+    """(field below, field on top, state), each field [b, 2N, 2], through the S-matrix of each layer in the basis of the reference admittance,
+    from the substrate upwards with the reflection rho below each layer (b = rho a); differentiable by autograd if run under it."""
+    cfg = fwd.config
+    g0 = layers[0][0]
+    y0 = blocks.reference_admittance(g0)
+    segs = _segments(fwd, e_all, einv_all, layers, ms, keep)
+    rho_o = _dense((y0 + g0.vo).inverse().matmul_bdd(y0 - g0.vo))      # b = rho a in the substrate's wave basis
+    rho = rho_o
+    for seg in reversed(segs):
+        td, rt, tu, rb = seg.s
+        k = matfun.inverse(_shift(-matmul(rb, rho)), cfg.layer_inverse)
+        x = matmul(k, td)                                               # a below = x a above
+        if keep:
+            seg.rho, seg.k, seg.xd = rho, k, x
+        else:
+            seg.xd = x
+        rho = rt + matmul(tu, matmul(rho, x))
+        seg.rho_top = rho
+    zi = (y0 + g0.vi).inverse()
+    tau = zi.left(2.0 * g0.vi.left(g0.e_in))
+    rho_i = _dense(zi.matmul_bdd(y0 - g0.vi))
+    x_top = _shift(-(rho_i @ rho))
+    a = lapack.solve(x_top, tau)
+    top = a + rho @ a
+    for seg in segs:
+        seg.a_t = a
+        a = seg.xd @ a
+    return a + rho_o @ a, top, _State(segs, rho_o, rho_i, x_top) if keep else None
+
+
+def _planes(seg, a_t, b_t, a_b, b_b, p_t, q_t, p_b, q_b):
+    """(psi, lambda) on the planes of a layer, top to bottom, each [b, 4N, cols], from the wave amplitudes (a, b) of the field and (p, q) of the
+    adjoint at its ends, through the tree of its doubling."""
+    levels = len(seg.tree)
+    count = 2 ** levels
+    aa, bb, pp, qq = {0: a_t, count: a_b}, {0: b_t, count: b_b}, {0: p_t, count: p_b}, {0: q_t, count: q_b}
+    cols = a_t.shape[-1]
+    for td, rt, tu, rb, x in reversed(seg.tree):
+        stride = count
+        count //= 2
+        pos = range(0, 2 ** levels, stride)
+        at, bbot = torch.cat([aa[i] for i in pos], -1), torch.cat([bb[i + stride] for i in pos], -1)
+        qt, pbot = torch.cat([qq[i] for i in pos], -1), torch.cat([pp[i + stride] for i in pos], -1)
+        tb, tq = tu @ bbot, tu.mH @ qt
+        am = x @ (td @ at + rb @ tb)                                    # a_m = T_d a_t + R_b b_m,  b_m = R_t a_m + T_u b_b
+        bm = rt @ am + tb
+        pm = x.mH @ (td.mH @ pbot - rt.mH @ tq)                         # p_m = T_d^H p_b - R_t^H q_m,  q_m = T_u^H q_t - R_b^H p_m
+        qm = tq - rb.mH @ pm
+        for k, i in enumerate(pos):
+            sl = slice(k * cols, (k + 1) * cols)
+            aa[i + count], bb[i + count], pp[i + count], qq[i + count] = am[..., sl], bm[..., sl], pm[..., sl], qm[..., sl]
+    y0, z0h = seg.y0, seg.y0.inverse().mh()
+    idx = sorted(aa)
+    psi = [torch.cat((aa[i] + bb[i], y0.left(aa[i] - bb[i])), 1) for i in idx]
+    lam = [0.5 * torch.cat((pp[i] + qq[i], z0h.left(pp[i] - qq[i])), 1) for i in idx]
+    return psi, lam
+
+
+def _m_gradient(seg, psi_pl, lam_pl, cfg):
+    """-i w int lambda psi^H dz over the layer, [b, 4N, 4N]: the gradient with respect to M.  From each plane a Taylor series in M (and M^H for the
+    adjoint) gives the fields on the Gauss-Legendre nodes of the half steps next to it, as for the 2N route in :mod:`spectra_rcwa.adjoint`."""
+    from .adjoint import ADJOINT_STEP, _gauss, _order
+    m = seg.m
+    dt = m.dtype
+    nodes = cfg.adjoint_nodes if dt == torch.complex64 else 16
+    t_nodes, w_nodes = _gauss(2 * int(np.ceil(nodes * max(1.0, seg.x / ADJOINT_STEP) / 2.0)))
+    order = _order(seg.x, cfg.adjoint_tol if dt == torch.complex64 else 1e-16)
+    sigma = 1j * seg.omega.to(dt)[:, None, None] * (seg.h / 2.0)
+    planes, cols = len(psi_pl), psi_pl[0].shape[-1]
+    psi, lam = torch.cat(psi_pl, -1), torch.cat(lam_pl, -1)
+    ps, ls, mh = [psi], [lam], m.mH
+    for j in range(order):
+        s = sigma / (j + 1)
+        psi, lam = s * matmul(m, psi), s * matmul(mh, lam)               # (i w t h / 2)^j / j! M^j psi, and with M^H for lambda
+        ps.append(psi)
+        ls.append(lam)
+    powers = torch.as_tensor(np.stack([t_nodes ** j for j in range(order + 1)], 1), dtype=dt, device=m.device)
+
+    def at_nodes(items):
+        st = torch.stack(items, -1)
+        ev, od = st[..., 0::2] @ powers[:, 0::2].T, st[..., 1::2] @ powers[:, 1::2].T
+        below, above = (ev + od)[:, :, :cols * (planes - 1)], (ev - od)[:, :, cols:]
+        return torch.cat((below, above), 2).flatten(2)
+
+    pn, ln = at_nodes(ps), at_nodes(ls)
+    w = torch.as_tensor(np.tile(w_nodes, 2 * cols * (planes - 1)), dtype=seg.omega.dtype, device=m.device)[None, None, :]
+    factor = (-1j * seg.omega.to(dt))[:, None, None] * seg.h
+    return factor * matmul(ln * w, pn.mH)
+
+
+def _adjoint(state, g_out, g_top, cfg):
+    """Gradients with respect to M of each patterned layer for dJ = Re tr(g_out^H d(field below) + g_top^H d(field on top)).
+
+    With lambda' = i w M^H lambda, lambda^H psi is constant in a layer, dJ = Re int i w lambda^H dM psi dz, and in the wave basis (p = lambda_e +
+    Y0^H lambda_h, q = lambda_e - Y0^H lambda_h, so that lambda^H psi = p^H a + q^H b) a layer passes the adjoint as
+    p_top = T_d^H p_bottom - R_t^H q_top,  q_bottom = T_u^H q_top - R_b^H p_bottom.  At the bottom p + rho_o^H q = (I + rho_o)^H g_out, on top
+    rho_i^H p + q = -(I + rho_i)^H g_top.  With c = p + rho^H q below each layer, c above = x^H c below, the same recursion as the field."""
+    segs = state.segs
+    c = g_out + state.rho_o.mH @ g_out if g_out is not None else torch.zeros_like(segs[-1].a_t)
+    for seg in reversed(segs):
+        seg.c_b = c
+        c = seg.xd.mH @ c
+    rho_top = segs[0].rho_top
+    if g_top is not None:
+        gi = g_top + state.rho_i.mH @ g_top
+        p_t = lapack.solve(state.x_top.mH.contiguous(), c + rho_top.mH @ gi)
+        q_t = -(state.rho_i.mH @ p_t) - gi
+    else:
+        p_t = lapack.solve(state.x_top.mH.contiguous(), c)
+        q_t = -(state.rho_i.mH @ p_t)
+    grads = []
+    for seg in segs:
+        td, rt, tu, rb = seg.s
+        y = tu.mH @ q_t - rb.mH @ seg.c_b
+        q_b = y + rb.mH @ (seg.k.mH @ (seg.rho.mH @ y))                 # (I - rho R_b)^-1 = I + rho K R_b
+        p_b = seg.c_b - seg.rho.mH @ q_b
+        if seg.m is not None:
+            a_t = seg.a_t
+            a_b = seg.xd @ a_t
+            p_top = td.mH @ p_b - rt.mH @ q_t
+            psi, lam = _planes(seg, a_t, seg.rho_top @ a_t, a_b, seg.rho @ a_b, p_top, q_t, p_b, q_b)
+            grads.append(_m_gradient(seg, psi, lam, cfg))
+        q_t = q_b
+    return grads
+
+
+class StackSolve(torch.autograd.Function):
+    """Field below and on top of a stack with anisotropic layers as a function of M of each patterned layer, with the backward :func:`_adjoint`."""
+
+    @staticmethod
+    def forward(ctx, e_all, einv_all, fwd, layers, *ms):
+        ctx.set_materialize_grads(False)
+        out, top, state = _solve(fwd, e_all, einv_all, layers, ms, keep=True)
+        ctx.state, ctx.cfg = state, fwd.config
+        return out, top
+
+    @staticmethod
+    @once_differentiable
+    def backward(ctx, g_out, g_top):
+        grads = _adjoint(ctx.state, g_out, g_top, ctx.cfg)
+        ctx.state = None
+        return (None, None, None, None, *grads)
 
 
 def layer_block(fwd, e_all, einv_all, g, thickness: float):
     """The stored block of a layer with a full tensor: (T_down, R_top, T_up, R_bottom)."""
-    return _smatrix(fwd, e_all, einv_all, g, thickness)
+    e, z = e_all[g.lam_index], einv_all[g.lam_index]
+    seg = _segments(fwd, e_all, einv_all, [(g, thickness)], [m_matrix(e, z, g.kx.real, g.ky.real)], False)[0]
+    return seg.s
 
 
 def solve_stack(fwd, e_all, einv_all, layers):
-    """(field below, field on top), each [b, 2N, 2], of a stack [(geometry, thickness or a stored block)], top first, through the S-matrix of
-    each layer in the basis of the reference admittance; differentiable by autograd."""
-    cfg = fwd.config
-    g0 = layers[0][0]
-    y0 = blocks.reference_admittance(g0)
-    smat = [_smatrix(fwd, e_all, einv_all, g, layer) for g, layer in layers]
-    rho_o = _dense((y0 + g0.vo).inverse().matmul_bdd(y0 - g0.vo))      # b = rho a in the substrate's wave basis
-    rho, xs = rho_o, []
-    for td, rt, tu, rb in reversed(smat):
-        x = matmul(matfun.inverse(_shift(-matmul(rb, rho)), cfg.layer_inverse), td)      # a below = x a above
-        xs.append(x)
-        rho = rt + matmul(tu, matmul(rho, x))
-    zi = (y0 + g0.vi).inverse()
-    tau = zi.left(2.0 * g0.vi.left(g0.e_in))
-    rho_i = _dense(zi.matmul_bdd(y0 - g0.vi))
-    a = lapack.solve(_shift(-(rho_i @ rho)), tau)
-    top = a + rho @ a
-    for x in reversed(xs):
-        a = x @ a
-    return a + rho_o @ a, top
+    """(field below, field on top), each [b, 2N, 2], of a stack [(geometry, thickness or a stored block)], top first.  Under autograd the gradient
+    with respect to the permittivity matrices comes from one adjoint field (:class:`StackSolve`): the gradient with respect to M of each layer,
+    which autograd takes on to the E_ij and E_zz^-1 through :func:`m_matrix`; with ``handwritten_backward`` off, or a stored block that needs a
+    gradient, autograd goes through the whole solve."""
+    full = e_all is not None and e_all.shape[1] == FULL
+    stored = [x for _, layer in layers if isinstance(layer, tuple) for x in layer]
+    hand = (torch.is_grad_enabled() and fwd._hand_adjoint() and e_all is not None and (e_all.requires_grad or einv_all.requires_grad)
+            and not any(torch.is_tensor(x) and x.requires_grad for x in stored))
+    ms = [dense_m(e_all[g.lam_index], einv_all[g.lam_index], g.kx.real, g.ky.real) if full or hand else None
+          for g, layer in layers if not isinstance(layer, tuple)]
+    if hand:
+        return StackSolve.apply(e_all, einv_all, fwd, layers, *ms)
+    out, top, _ = _solve(fwd, e_all, einv_all, layers, ms)
+    return out, top

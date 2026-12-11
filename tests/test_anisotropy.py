@@ -134,13 +134,33 @@ def _central(fwd, rhos, ds, grads, seed=0, h=1e-5):
 STACKS = [[0.3], [1.6], [0.25, 0.9]]
 
 
+@pytest.mark.parametrize("kind", ["in_plane", "full", "lossy"])
 @pytest.mark.parametrize("ds", STACKS, ids=["thin", "thick", "two layers"])
-def test_in_plane_adjoint_equals_autograd(ds):
+def test_adjoint_equals_autograd(kind, ds):
+    """The gradient from one adjoint field (2N route for in-plane tensors, 4N for full ones) against autograd through the whole solve."""
+    eps = {"in_plane": IN_PLANE, "full": FULL, "lossy": LOSSY}[kind]
     rho = _density((32, 30))
     rhos = [rho, rho.flip(0).flip(1)][:len(ds)]
-    v0, g0 = _value_grad(_forward(IN_PLANE, cfg=DEFAULT.replace(handwritten_backward=False)), rhos, ds)
-    v1, g1 = _value_grad(_forward(IN_PLANE), rhos, ds)
-    assert abs(v1 - v0) < 1e-12 and max(rel(a, b) for a, b in zip(g1, g0)) < 1e-11
+    v0, g0 = _value_grad(_forward(eps, cfg=DEFAULT.replace(handwritten_backward=False)), rhos, ds)
+    v1, g1 = _value_grad(_forward(eps), rhos, ds)
+    assert abs(v1 - v0) < 1e-12 and max(rel(a, b) for a, b in zip(g1, g0)) < (1e-11 if kind == "in_plane" else 1e-10)
+
+
+def test_adjoint_with_a_stored_full_block():
+    """In-plane layers with a stored block of a full tensor below them go through the 4N route, the adjoint as well."""
+    rho = _density((32, 30))
+    full = _forward(FULL)
+    block = full.layer_block(rho.flip(1), 0.4)
+    values = []
+    for cfg in (DEFAULT.replace(handwritten_backward=False), DEFAULT):
+        fwd = _forward(IN_PLANE, cfg=cfg)
+        r = rho.clone().requires_grad_(True)
+        t, rr = fwd.efficiencies([(r, 0.3), block])
+        w = torch.linspace(-1.0, 1.0, t.numel(), dtype=torch.float64).reshape(t.shape)
+        value = (t * w).sum() + 0.5 * (rr * w.flip(0)).sum()
+        values.append((value.item(), torch.autograd.grad(value, r)[0]))
+    (v0, g0), (v1, g1) = values
+    assert abs(v1 - v0) < 1e-12 and rel(g1, g0) < 1e-10
 
 
 @pytest.mark.parametrize("kind", ["in_plane", "full"])

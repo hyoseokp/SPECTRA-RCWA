@@ -288,8 +288,12 @@ Eliminating E_z gives d/dz [e, h] = iωM [e, h] with M = [[0, J], [Q, 0]] + U Z 
 * **A full tensor** couples e and h within each half of M, and M² is no longer block diagonal: the 2N reduction is lost. The layer goes through the 4N
   matrix itself, exp(∓iωhM) = cos(ωhM) ∓ iωhM sinc(ωhM) with cos and sinc as power series in (ωhM)² by the same scaling, Paterson–Stockmeyer and
   double-angle steps (GEMMs only, no square root, no eigenvectors, no sorting of modes), written in the wave basis of the reference admittance as an
-  S-matrix with four blocks (such a layer is not symmetric under z → −z) and doubled for thick layers. Its gradient comes from **autograd** through
-  this route; the adjoint field of the 2N route does not cover it yet.
+  S-matrix with four blocks (such a layer is not symmetric under z → −z) and doubled for thick layers. Its gradient comes from **one adjoint field**
+  as well: with λ' = iωM^Hλ, dJ = Re ∫ iω λ^H dM ψ dz; λ crosses each layer through the adjoint of its S-matrix (p_top = T_d^H p_bottom − R_t^H q_top,
+  q_bottom = T_u^H q_top − R_b^H p_bottom in the dual wave amplitudes), the tree of the doubling gives ψ and λ on the planes between the thin steps,
+  and a Taylor series in M from each plane gives them on Gauss–Legendre nodes. The gradient with respect to M is a sum over a few columns and goes on
+  to the tensor components through M = M₀ + U Z V by autograd (a few N x N products). Thin steps of a full-tensor layer are kept to ωh max(k) ≤ 4.5,
+  which in complex64 holds the gradient error to 1e-5 to 7e-5 (6.5 gave up to 2e-3).
 
 A crossed grating uses Laurent's rule for every component. A 1D grating uses Li's rule for anisotropic media (J. Mod. Opt. 45, 1313 (1998)):
 D_n and the two other components of E are continuous across the edges, which gives the inverse rule for E_nn and reduces to the isotropic rules.
@@ -305,9 +309,9 @@ Validation in complex128 (`tests/test_anisotropy.py`, `tests/aniso_reference.py`
 | energy, lossless | 6e-14 |
 | a tensor 1e-9 from isotropic against the isotropic route (Laurent crossed, Li 1D) | 1.2e-10 (the effect of the 1e-9 itself) |
 | an isotropic tensor | bit-identical to the scalar |
-| in-plane: adjoint field against autograd | 5e-14 |
+| adjoint field against autograd through the whole solve (in-plane, full, lossy full; thin, thick, two layers) | 7.6e-14 |
 | gradient against central differences (thin, thick, two layers) | 1e-7 relative |
-| gradient at an order at cutoff in the layer (eigenvalue of M² below 1e-13) against central differences; complex64 against complex128 | 2e-9; 2e-5 |
+| gradient at an order at cutoff in the layer (eigenvalue of M² below 1e-13) against central differences; complex64 against complex128 | 3.5e-9; 1.6e-5 |
 
 Li's rule converges in the orders far faster than Laurent's on a 1D grating of a high-index biaxial crystal (ε = 4, 9, 6.25), towards the same limit:
 largest efficiency error against M = 320 of 4.5e-5 (in-plane) and 2.0e-5 (full) at M = 40, against 1.5e-3 and 3.8e-3 with Laurent's rule.
@@ -318,13 +322,14 @@ and one linear system, value only:
 
 | orders | isotropic, 2N: value / + gradient (ms) | in-plane, 2N | full tensor, 4N | 4N eigendecomposition, value (ms) | error of complex64 (full) |
 |---|---|---|---|---|---|
-| (3, 3), 2N = 98 | 11 / 39 | 16 / 50 | 18 / 40 | 1005 | 1.0e-5 |
-| (5, 5), 2N = 242 | 18 / 44 | 24 / 54 | 46 / 112 | 2866 | 2.3e-5 |
-| (7, 7), 2N = 450 | 69 / 91 | 75 / 107 | 213 / 565 | 6798 | 2.3e-5 |
-| (9, 9), 2N = 722 | 214 / 247 | 224 / 267 | 678 / 1912 | 12917 | 3.7e-5 |
+| (3, 3), 2N = 98 | 11 / 38 | 17 / 53 | 20 / 47 | 1222 | 1.2e-5 |
+| (5, 5), 2N = 242 | 24 / 44 | 24 / 56 | 47 / 72 | 3130 | 2.4e-5 |
+| (7, 7), 2N = 450 | 68 / 99 | 74 / 105 | 213 / 258 | 7199 | 2.3e-5 |
+| (9, 9), 2N = 722 | 212 / 245 | 223 / 266 | 681 / 785 | 14714 | 3.7e-5 |
 
-At (9, 9) a full tensor costs 3.2 times the isotropic value (matrices of twice the size) and 7.7 times its value and gradient (autograd instead of the adjoint
-field), and is 19 times faster than the eigendecomposition.
+At (9, 9) a full tensor costs 3.2 times an isotropic layer, for the value and for value and gradient alike (matrices of twice the size; the
+adjoint adds 15 %), and is 22 times faster than the eigendecomposition of the same matrices for the value alone. Autograd through the 4N route took
+1912 ms for value and gradient there.
 
 ## Speed and accuracy
 
