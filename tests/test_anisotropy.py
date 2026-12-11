@@ -34,7 +34,7 @@ def test_uniform_slab_against_berreman(name, eps, d, theta, phi):
     fwd = _slab_forward(eps, d, theta, phi)
     t, r = P._efficiencies_ps(fwd, [(torch.ones(1, 1, dtype=torch.float64), d)])      # p and s incidence
     tb, rb = berreman([(eps, d)], 1.0, 1.5, 0.633, math.radians(theta), math.radians(phi))
-    assert np.abs(t[0, 0].numpy() - tb).max() < 1e-9 and np.abs(r[0, 0].numpy() - rb).max() < 1e-9
+    assert np.abs(t[0, 0].numpy() - tb).max() < 1e-12 and np.abs(r[0, 0].numpy() - rb).max() < 1e-12
 
 
 def test_two_slabs_against_berreman():
@@ -44,7 +44,7 @@ def test_two_slabs_against_berreman():
     one = torch.ones(1, 1, dtype=torch.float64)
     t, r = P._efficiencies_ps(fwd, [(one, 0.7), other.layer_block(one, 0.3)])
     tb, rb = berreman([(FULL, 0.7), (LOSSY, 0.3)], 1.0, 1.5, 0.633, math.radians(30.0), math.radians(25.0))
-    assert np.abs(t[0, 0].numpy() - tb).max() < 1e-9 and np.abs(r[0, 0].numpy() - rb).max() < 1e-9
+    assert np.abs(t[0, 0].numpy() - tb).max() < 1e-12 and np.abs(r[0, 0].numpy() - rb).max() < 1e-12
 
 
 def _forward(eps, fill=1.0, orders=(3, 3), shape=(32, 30), cfg=DEFAULT, dtype=torch.complex128, device="cpu", wavelengths=(600.0, 450.0), nudge=1e-4):

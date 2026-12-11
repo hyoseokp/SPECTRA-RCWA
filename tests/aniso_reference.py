@@ -92,9 +92,9 @@ def eig_field(fwd, e, z, g, thickness):
     written out here from E_ij (independently of :func:`spectra_rcwa.anisotropy.m_matrix`), the modes going down from the top interface and those going up
     from the bottom one, and one linear system for both interfaces."""
     exx, eyy, exy, eyx, exz, eyz, ezx, ezy = e.unbind(1)
-    kx, ky = torch.diag_embed(g.kx), torch.diag_embed(g.ky)
+    kx, ky = torch.diag_embed(g.kx.real.to(e.dtype)), torch.diag_embed(g.ky.real.to(e.dtype))
     n = kx.shape[-1]
-    eye = torch.eye(n, dtype=e.dtype).expand_as(kx)
+    eye = torch.eye(n, dtype=e.dtype, device=e.device).expand_as(kx)
     # E_z = Z (k_y H_x - k_x H_y - E_zx E_x - E_zy E_y): the rows of (E_x, E_y, H_x, H_y)
     ez = torch.cat((-z @ ezx, -z @ ezy, z @ ky, -z @ kx), -1)
     hz = torch.cat((-ky, kx, 0 * kx, 0 * kx), -1)                      # H_z = k_x E_y - k_y E_x
@@ -108,7 +108,7 @@ def eig_field(fwd, e, z, g, thickness):
     q, v = torch.linalg.eig(m)
     w = g.omega[:, None]
     flux = (v[:, :n] * v[:, 3 * n:].conj() - v[:, n:2 * n] * v[:, 2 * n:3 * n].conj()).real.sum(1)
-    tol = 1e-9 * q.abs().clamp(min=1.0)
+    tol = (1e-9 if e.dtype == torch.complex128 else 1e-4) * q.abs().clamp(min=1.0)
     down = (q.imag > tol) | ((q.imag.abs() <= tol) & (flux > 0))
     assert bool((down.sum(1) == 2 * n).all())
     idx = torch.argsort((~down).to(torch.int8), dim=1, stable=True)
@@ -119,14 +119,14 @@ def eig_field(fwd, e, z, g, thickness):
     eu = torch.exp(-1j * w * q[:, 2 * n:] * thickness)
     vi, vo = g.vi.dense(), g.vo.dense()
     b = v.shape[0]
-    zero = torch.zeros(b, 2 * n, 2 * n, dtype=e.dtype)
-    i2 = torch.eye(2 * n, dtype=e.dtype).expand(b, -1, -1)
+    zero = torch.zeros(b, 2 * n, 2 * n, dtype=e.dtype, device=e.device)
+    i2 = torch.eye(2 * n, dtype=e.dtype, device=e.device).expand(b, -1, -1)
     # unknowns: reflected e_r, c_down, c_up, transmitted e_t; top: [e_in + e_r, V_i (e_in - e_r)] = field; bottom: field = [e_t, V_o e_t]
     top = torch.cat((torch.cat((-i2, vd[:, :2 * n], vu[:, :2 * n] * eu[:, None], zero), -1),
                      torch.cat((vi, vd[:, 2 * n:], vu[:, 2 * n:] * eu[:, None], zero), -1)), 1)
     bottom = torch.cat((torch.cat((zero, vd[:, :2 * n] * ed[:, None], vu[:, :2 * n], -i2), -1),
                         torch.cat((zero, vd[:, 2 * n:] * ed[:, None], vu[:, 2 * n:], -vo), -1)), 1)
     a = torch.cat((top, bottom), 1)
-    rhs = torch.cat((g.e_in, vi @ g.e_in, torch.zeros(b, 4 * n, 2, dtype=e.dtype)), 1)
+    rhs = torch.cat((g.e_in, vi @ g.e_in, torch.zeros(b, 4 * n, 2, dtype=e.dtype, device=e.device)), 1)
     x = torch.linalg.solve(a, rhs)
     return x[:, 6 * n:], g.e_in + x[:, :2 * n]

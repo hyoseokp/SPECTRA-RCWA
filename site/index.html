@@ -142,6 +142,7 @@ footer{padding-block:28px 40px; border-top:1px solid var(--rule); color:var(--mu
     <div><h3>No eigendecomposition</h3><p>There is no eigensolver, no square root, no branch choice and no P⁻¹.</p></div>
     <div><h3>One batch</h3><p>All solves of an evaluation go into one batch on the GPU.</p></div>
     <div><h3>One adjoint field</h3><p>The gradient has neither 1/(λi − λj) nor 1/√λ terms, and a layer order at cutoff (λ near 0) needs no special handling.</p></div>
+    <div><h3>Anisotropic layers</h3><p>3 × 3 permittivity tensors: in-plane anisotropy at the cost of an isotropic layer, full tensors through cos and sinc series of the 4N matrix, still without eigenvectors (since 1.7.0).</p></div>
   </div>
   <p class="lede">Use it to simulate and optimise diffraction gratings, metagratings, metasurfaces, photonic-crystal slabs, thin-film stacks and colour routers, in particular when an inverse design needs value and gradient over many wavelengths and incidence angles, for thick or multilayer patterns, or near the cutoff of a diffraction order, where eigendecomposition gradients fail.</p>
 </section>

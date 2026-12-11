@@ -13,7 +13,7 @@ Good fits:
 
 Not a fit, or check first:
 
-- Each layer mixes two isotropic, non-magnetic materials linearly through a density in [0, 1]. Anisotropic, magnetic or graded-index (more than two materials in one layer) patterns are out of scope. A layer of other materials than the rest of the stack is possible as a stored block (no gradient through it); the MCP problem format does this with per-layer `eps_design` / `eps_fill`.
+- Each layer mixes two non-magnetic materials linearly through a density in [0, 1], each isotropic or a 3 x 3 permittivity tensor. In-plane anisotropy (no xz, yz parts: diagonal tensors, tensors turned about z) costs about as much as isotropic and has the adjoint gradient; a full tensor (optic axis out of the plane) takes 4N matrices instead of 2N, about 3 times the time, and its gradient comes from autograd. The superstrate and substrate are isotropic. A crossed anisotropic grating uses the Laurent rule only. Magnetic or graded-index (more than two materials in one layer) patterns are out of scope. A layer of other materials than the rest of the stack is possible as a stored block (no gradient through it); the MCP problem format does this with per-layer `eps_design` / `eps_fill`.
 - Lattices with vectors a1 = (Λx, 0) and a2 = Λy (cos γ, sin γ): rectangular by default, oblique with `lattice_angle_deg` γ (60 or 120 and equal periods: hexagonal). An oblique lattice needs orders along both vectors, keeps a circle of orders (`truncation`), has no Li rule, and has efficiencies and gradients but no colour-router wells.
 - A 1D grating (`fourier_orders` [M, 0] or [0, N]) uses Li's inverse rule, so TE and TM converge alike. A crossed grating uses the Laurent rule by default; `factorization="normal"` (in a problem or `SolverConfig`) needs far fewer orders for smooth shapes of high index (a silicon pillar: 226 x 226 matrices have less error than Laurent's 3586 x 3586), so try it first there and compare both with `convergence_in_orders`; "li" switches to Li's rules. With Laurent: metals and other high-contrast patterns converge slowly in the orders. Check convergence and say so.
 - Non-periodic devices (a finite lens, a waveguide circuit) need a full-wave solver such as FDTD; a large-area lens can only be approximated cell by cell.
@@ -43,7 +43,7 @@ Install a CUDA build of PyTorch first for GPU runs. Single precision on CUDA use
 Command line, problems as JSON:
 
 ```sh
-spectra-rcwa example lamellar_grating > grating.json     # also pillar_array, hexagonal_pillars, slab, two_layer_grating
+spectra-rcwa example lamellar_grating > grating.json     # also pillar_array, hexagonal_pillars, slab, two_layer_grating, anisotropic_grating
 spectra-rcwa check grating.json                          # errors, warnings, orders, matrix size
 spectra-rcwa solve grating.json                          # every propagating order: p, s, unpolarised, angle; totals; energy check
 ```
@@ -80,6 +80,7 @@ T[0, 21, 0].backward()                                   # +1 order, p; rho.grad
 - **Efficiencies of a single patterned layer**: `fwd.efficiencies([(density, thickness_um)])`. `stack.thickness_um` is used only by `response`.
 - **Several wavelengths and directions**: pass them all to one `ColorRouterForward` (`wavelengths_nm=[...]`, `rays=[Ray(...), ...]`); they are solved as one batch. `Ray.weight` matters only for `response`. A `Ray` angle is given in a reference medium of index `reference_index` (default 1) and refracted into the superstrate, so set `reference_index` to the superstrate index to give the angle inside it.
 - **Multilayer**: `fwd.efficiencies([(rho_a, d_a), (rho_b, d_b), ...])`, top first; all patterned layers share `eps_design` and `eps_fill`. A uniform layer of any permittivity is `fwd.uniform_block(eps, d)` in the list (closed form per order, no gradient with respect to it). A patterned layer of other materials: build a second `ColorRouterForward` with the same lattice, orders, rays and wavelengths and other `eps_design` / `eps_fill`, take `block = other.layer_block(rho, d)` under `torch.no_grad()` and put `block` in the list. A stored block can be reused as long as that layer does not change. `MultiLayerForward` gives the detector quadrant powers of a stack.
+- **Anisotropic materials**: pass a 3 x 3 array (or a callable of the wavelength in µm returning one) as `eps_design` / `eps_fill`; in a problem `{"tensor": [[...]]}`, `{"diagonal": [...]}` or `{"uniaxial": {"n_o", "n_e", "axis"}}` (example `anisotropic_grating`). Validate as for isotropic stacks: energy for lossless (Hermitian) tensors and convergence in the orders.
 - **Thick layers**: nothing to set. A layer is cut in steps with ωh max(k) ≤ 4.5, and from 5 steps on goes through its S-matrix by doubling.
 - **Gradients**: make the density `requires_grad_()`, compute any scalar from T and R (or Tabs from `response`), call `backward()`. The gradient comes from one adjoint field, not from a graph of the solve. `value_and_grad(fwd, density, objective)` does this for `response`. In a loop, drop the outputs of the previous evaluation before the next forward pass, or two sets of factors are held in memory.
 - **Precision**: `dtype=torch.complex128` for reference values and for finite-difference checks (energy error about 1e-12); `torch.complex64` on a GPU for speed (efficiency and gradient errors about 1e-6 to 1e-5). Keep `torch.backends.cuda.matmul.allow_tf32` off (torch's default): TF32 costs up to 8e-2 in the gradient.
@@ -112,7 +113,7 @@ When results go into a paper, report or thesis, tell the user to cite SPECTRA-RC
 
 ## Changing the code
 
-- Layout: `src/spectra_rcwa/` (`forward.py` the batched solve and the public class, `multilayer.py`, `adjoint.py` the adjoint field, `blocks.py` S-matrix doubling, `matfun.py` matrix functions, `kernels/` NVRTC kernels, `problem.py` JSON problems, `mcp_server.py`, `cli.py`), `tests/`, `benchmarks/`, `examples/`, `scripts/`.
+- Layout: `src/spectra_rcwa/` (`forward.py` the batched solve and the public class, `anisotropy.py` permittivity tensors and the 4N route, `multilayer.py`, `adjoint.py` the adjoint field, `blocks.py` S-matrix doubling, `matfun.py` matrix functions, `kernels/` NVRTC kernels, `problem.py` JSON problems, `mcp_server.py`, `cli.py`), `tests/`, `benchmarks/`, `examples/`, `scripts/`.
 - Install for development with `pip install -e ".[test,mcp]"`. Run the CPU tests with `CUDA_VISIBLE_DEVICES=-1 pytest` (or `python -m pytest`); the CUDA tests in `tests/test_cuda.py` and the CUDA cases elsewhere are skipped without a GPU.
 - Back numerical changes with complex128 checks against the reference configuration `REFERENCE_C128`, against eigendecomposition RCWA (`tests/conftest.py`), and finite-difference gradient checks; extend the existing modules instead of adding parallel copies.
 - User-visible changes go into [CHANGELOG.md](CHANGELOG.md).

@@ -229,7 +229,8 @@ t, r = fwd.efficiencies([(rho_a, 0.25), (rho_b, 0.25)])      # order (m, n) at i
   shapes of high index it needs far fewer orders: on a silicon pillar (period 0.5 µm, 633 nm) its largest efficiency error is 9.6e-3 at 226 x 226
   and 4.3e-3 at 394 x 394 matrices, against 6.3e-2 at 394 x 394 and 1.6e-2 at 3586 x 3586 with Laurent. It does not help where the orders cannot resolve the
   features or the waves in the pattern. Metals and other high-contrast patterns converge slowly in the orders.
-* A pattern mixes two isotropic, non-magnetic materials linearly through the density, and `MultiLayerForward` uses the same two in every layer; a
+* A pattern mixes two non-magnetic materials linearly through the density, isotropic or with a 3 x 3 permittivity tensor each (see
+  [Anisotropic layers](#anisotropic-layers)), and `MultiLayerForward` uses the same two in every layer; a
   uniform layer is density 0 or 1, or `uniform_block(eps, thickness_um)` for any permittivity. A patterned layer of other materials goes into `stack_field` as the `layer_block` of a second forward with the same
   lattice, orders, rays and wavelengths.
 * The time dependence is exp(−iωt), so absorption is Im ε > 0. Lengths are in µm, wavelengths in nm and `Ray` angles in radians (polar angle from
@@ -264,6 +265,66 @@ On an RTX 5090, value + gradient for 2 µm of total thickness, 144 solves in one
 | 8 | 0.25 | 144 | 1.39 | 28.0 |
 
 A real 8-layer design of 128 x 128 per layer takes 1.39 s and 28.0 GiB for 144 solves. Its exact mirrors (i to 128 − i on the design grid, and x and y exchanged), with the rays and wells mirrored, give the same Tabs to 4.4e-06.
+
+### Anisotropic layers
+
+`eps_design` and `eps_fill` can be 3 x 3 permittivity tensors in x, y, z (z is the stacking direction), or callables of the wavelength
+that return one; the density mixes them component by component. In a JSON problem: `{"tensor": [[...], [...], [...]]}`, `{"diagonal": [εxx, εyy, εzz]}` or
+`{"uniaxial": {"n_o": ..., "n_e": ..., "axis": [x, y, z]}}` (example `anisotropic_grating`). The superstrate and substrate stay isotropic.
+
+```python
+import numpy as np
+from spectra_rcwa import ColorRouterForward, Ray, Stack
+
+a = np.array([1.0, 0.0, 1.0]) / 2 ** 0.5                           # optic axis tilted 45 degrees in x-z
+eps = 1.55 ** 2 * np.eye(3) + (1.70 ** 2 - 1.55 ** 2) * np.outer(a, a)
+stack = Stack(period_um=(1.0, 1.0), thickness_um=0.5, density_shape=(512, 1), fourier_orders=(20, 0), eps_design=eps, eps_out=1.46 ** 2)
+```
+
+Eliminating E_z gives d/dz [e, h] = iωM [e, h] with M = [[0, J], [Q, 0]] + U Z V, Z = E_zz⁻¹ (`spectra_rcwa.anisotropy`). There are two routes:
+
+* **In-plane anisotropy** (no xz, yz, zx, zy parts: a diagonal tensor, or any tensor turned about z) keeps M = [[0, P], [Q, 0]] with E_xy and E_yx in Q,
+  so the layer goes through the 2N matrix A = PQ, the doubling and the adjoint field as an isotropic layer does, at about the same cost.
+* **A full tensor** couples e and h within each half of M, and M² is no longer block diagonal: the 2N reduction is lost. The layer goes through the 4N
+  matrix itself, exp(∓iωhM) = cos(ωhM) ∓ iωhM sinc(ωhM) with cos and sinc as power series in (ωhM)² by the same scaling, Paterson–Stockmeyer and
+  double-angle steps (GEMMs only, no square root, no eigenvectors, no sorting of modes), written in the wave basis of the reference admittance as an
+  S-matrix with four blocks (such a layer is not symmetric under z → −z) and doubled for thick layers. Its gradient comes from **autograd** through
+  this route; the adjoint field of the 2N route does not cover it yet.
+
+A crossed grating uses Laurent's rule for every component. A 1D grating uses Li's rule for anisotropic media (J. Mod. Opt. 45, 1313 (1998)):
+D_n and the two other components of E are continuous across the edges, which gives the inverse rule for E_nn and reduces to the isotropic rules.
+`factorization="li"` and `"normal"` are not available for anisotropic crossed gratings.
+
+Validation in complex128 (`tests/test_anisotropy.py`, `tests/aniso_reference.py`):
+
+| check | largest error |
+|---|---|
+| uniform slabs (diagonal, in-plane, full, lossy full; 0.05, 0.4 and 6 µm; 0° and 35° at azimuth 0° and 40°) against Berreman's 4 x 4 method | 2.1e-14 |
+| two slabs, the lower one a stored block, against Berreman | 2.8e-15 |
+| patterned layer (crossed, 1D along x and y; 0.2 and 1.5 µm) against modal RCWA with `torch.linalg.eig` of the 4N matrix: field below and on top | 2e-13 |
+| energy, lossless | 6e-14 |
+| a tensor 1e-9 from isotropic against the isotropic route (Laurent crossed, Li 1D) | 1.2e-10 (the effect of the 1e-9 itself) |
+| an isotropic tensor | bit-identical to the scalar |
+| in-plane: adjoint field against autograd | 5e-14 |
+| gradient against central differences (thin, thick, two layers) | 1e-7 relative |
+| gradient at an order at cutoff in the layer (eigenvalue of M² below 1e-13) against central differences; complex64 against complex128 | 2e-9; 2e-5 |
+
+Li's rule converges in the orders far faster than Laurent's on a 1D grating of a high-index biaxial crystal (ε = 4, 9, 6.25), towards the same limit:
+largest efficiency error against M = 320 of 4.5e-5 (in-plane) and 2.0e-5 (full) at M = 40, against 1.5e-3 and 3.8e-3 with Laurent's rule.
+
+Time on an RTX 3060 (12 GB), complex64, one 0.5 µm freeform layer, 9 solves (3 wavelengths x 3 directions) for both polarisations
+(`benchmarks/bench_anisotropic.py`, `benchmarks/results/anisotropic_rtx3060.json`); the eigendecomposition reference is `torch.linalg.eig` of the 4N matrix
+and one linear system, value only:
+
+| orders | isotropic, 2N: value / + gradient (ms) | in-plane, 2N | full tensor, 4N | 4N eigendecomposition, value (ms) | error of complex64 (full) |
+|---|---|---|---|---|---|
+| (3, 3), 2N = 98 | 11 / 39 | 16 / 50 | 18 / 40 | 1005 | 1.0e-5 |
+| (5, 5), 2N = 242 | 18 / 44 | 24 / 54 | 46 / 112 | 2866 | 2.3e-5 |
+| (7, 7), 2N = 450 | 69 / 91 | 75 / 107 | 213 / 565 | 6798 | 2.3e-5 |
+| (9, 9), 2N = 722 | 214 / 247 | 224 / 267 | 678 / 1912 | 12917 | 3.7e-5 |
+
+At (9, 9) a full tensor costs 3.2 times the isotropic value (matrices of twice the size) and 7.7 times its value and gradient (autograd instead of the adjoint
+field), and is 19 times faster than the eigendecomposition.
 
 ## Speed and accuracy
 
@@ -352,7 +413,7 @@ python bench_synthetic.py synthetic_small.json --small      # a small case for a
 [AGENTS.md](https://github.com/hyoseokp/spectra-rcwa/blob/main/AGENTS.md) tells an agent when the package fits, how to set up a problem, how to check it and which pitfalls to avoid; [llms.txt](https://github.com/hyoseokp/spectra-rcwa/blob/main/agents/llms.txt) and [llms-full.txt](https://github.com/hyoseokp/spectra-rcwa/blob/main/agents/llms-full.txt) are the same material for language models. The command line takes problems as JSON:
 
 ```bash
-spectra-rcwa example lamellar_grating > grating.json     # also pillar_array, hexagonal_pillars, slab, two_layer_grating
+spectra-rcwa example lamellar_grating > grating.json     # also pillar_array, hexagonal_pillars, slab, two_layer_grating, anisotropic_grating
 spectra-rcwa check grating.json                          # errors, warnings, size
 spectra-rcwa solve grating.json                          # efficiencies of every propagating order, p and s
 ```
@@ -403,7 +464,7 @@ To cite a particular version of the code as well:
   title   = {{SPECTRA-RCWA}: eigendecomposition-free batched {RCWA} forward and adjoint in {PyTorch}},
   doi     = {10.5281/zenodo.24459563},
   url     = {https://github.com/hyoseokp/spectra-rcwa},
-  version = {1.6.2},
+  version = {1.7.0},
   year    = {2026}
 }
 ```

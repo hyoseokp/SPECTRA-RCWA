@@ -1,0 +1,132 @@
+{
+ "meta": {
+  "gpu": "NVIDIA GeForce RTX 3060",
+  "torch": "2.10.0+cu128",
+  "spectra_rcwa": "1.6.2",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "solves": 9,
+  "layer_um": 0.5
+ },
+ "rows": [
+  {
+   "orders": 3,
+   "material": "isotropic",
+   "size": 98,
+   "value_ms": 10.58299996657297,
+   "value_grad_ms": 38.90499996487051,
+   "error_c64": 4.784814468861143e-06,
+   "energy_c128": 2.4424906541753444e-14
+  },
+  {
+   "orders": 3,
+   "material": "in_plane",
+   "size": 98,
+   "value_ms": 15.778600005432963,
+   "value_grad_ms": 49.83119998360053,
+   "error_c64": 1.078487109995585e-05,
+   "energy_c128": 2.0650148258027912e-14
+  },
+  {
+   "orders": 3,
+   "material": "full",
+   "size": 196,
+   "value_ms": 17.677500029094517,
+   "value_grad_ms": 40.43709998950362,
+   "error_c64": 1.0411730350989856e-05,
+   "energy_c128": 1.4432899320127035e-14,
+   "eig_c64_ms": 1005.0327999633737,
+   "eig_c128_ms": 1316.8446000199765,
+   "field_error_vs_eig_c128": 1.1621777798711485e-13
+  },
+  {
+   "orders": 5,
+   "material": "isotropic",
+   "size": 242,
+   "value_ms": 18.479699967429042,
+   "value_grad_ms": 44.00840000016615,
+   "error_c64": 1.1296652913217464e-05,
+   "energy_c128": 1.865174681370263e-14
+  },
+  {
+   "orders": 5,
+   "material": "in_plane",
+   "size": 242,
+   "value_ms": 23.683000006712973,
+   "value_grad_ms": 54.11440000170842,
+   "error_c64": 1.3950061550360715e-05,
+   "energy_c128": 2.4424906541753444e-14
+  },
+  {
+   "orders": 5,
+   "material": "full",
+   "size": 484,
+   "value_ms": 45.7831000094302,
+   "value_grad_ms": 112.46390000451356,
+   "error_c64": 2.3393667983984123e-05,
+   "energy_c128": 2.5424107263916085e-14,
+   "eig_c64_ms": 2865.550299989991,
+   "eig_c128_ms": 3830.525299999863,
+   "field_error_vs_eig_c128": 2.3260583029037055e-13
+  },
+  {
+   "orders": 7,
+   "material": "isotropic",
+   "size": 450,
+   "value_ms": 69.13509999867529,
+   "value_grad_ms": 91.18769998895004,
+   "error_c64": 8.134937170833911e-05,
+   "energy_c128": 4.1744385725905886e-14
+  },
+  {
+   "orders": 7,
+   "material": "in_plane",
+   "size": 450,
+   "value_ms": 74.78780002566054,
+   "value_grad_ms": 107.3026999947615,
+   "error_c64": 2.4944738283849688e-05,
+   "energy_c128": 5.4289905904170155e-14
+  },
+  {
+   "orders": 7,
+   "material": "full",
+   "size": 900,
+   "value_ms": 212.7938999910839,
+   "value_grad_ms": 564.7233999916352,
+   "error_c64": 2.333748957061843e-05,
+   "energy_c128": 3.441691376337985e-14,
+   "eig_c64_ms": 6798.042499984149,
+   "eig_c128_ms": 10078.107700042892,
+   "field_error_vs_eig_c128": 1.8772718159223168e-13
+  },
+  {
+   "orders": 9,
+   "material": "isotropic",
+   "size": 722,
+   "value_ms": 213.58199999667704,
+   "value_grad_ms": 247.3446999792941,
+   "error_c64": 2.474306194966136e-05,
+   "energy_c128": 4.707345624410664e-14
+  },
+  {
+   "orders": 9,
+   "material": "in_plane",
+   "size": 722,
+   "value_ms": 223.92180003225803,
+   "value_grad_ms": 267.47409999370575,
+   "error_c64": 3.266377515032115e-05,
+   "energy_c128": 5.1181281435219717e-14
+  },
+  {
+   "orders": 9,
+   "material": "full",
+   "size": 1444,
+   "value_ms": 677.8754999977536,
+   "value_grad_ms": 1911.6829000413418,
+   "error_c64": 3.6537211412279724e-05,
+   "energy_c128": 5.46229728115577e-14,
+   "eig_c64_ms": 12917.226599995047,
+   "eig_c128_ms": 25301.68750003213,
+   "field_error_vs_eig_c128": 2.2510596725165833e-13
+  }
+ ]
+}
