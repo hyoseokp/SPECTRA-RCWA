@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.1 (2026-12-11)
+
+Changed
+* Full-tensor (4N) layers get their gradient from one adjoint field instead of autograd: the adjoint of each S-matrix across the stack, the fields on
+  the planes of the doubling tree, a Taylor series in M to Gauss-Legendre nodes, and the gradient with respect to M taken on to the tensor components
+  by autograd through M. It agrees with autograd through the whole solve to 8e-14 in complex128 and with central differences to 1e-7, also at an order
+  at cutoff in the layer (3.5e-9); complex64 within 7e-5. On an RTX 3060, 9 solves at (9, 9) orders, value and gradient take 0.79 s instead of 1.9 s
+  (the value alone 0.68 s). Thin steps of these layers are kept to w h max(k) <= `max_step_phase` (4.5): with 6.5 the complex64 gradient was off by up
+  to 2e-3. In-plane layers in a stack with a stored full-tensor block take the same adjoint.
+
 ## 1.7.0 (2026-12-11)
 
 Added
@@ -8,14 +18,11 @@ Added
   `anisotropic_grating`. The superstrate and substrate stay isotropic.
   * In-plane anisotropy (no xz, yz, zx, zy parts) stays on the 2N route with E_xy and E_yx kept apart, with the doubling and the adjoint gradient.
   * A full tensor goes through the 4N matrix M: cos(whM) and sinc(whM) as power series in (whM)^2 (GEMMs only, no square root, no eigenvectors), an
-    S-matrix with four blocks in the reference wave basis, doubling for thick layers, and the gradient from one adjoint field: the adjoint of each
-    S-matrix across the stack, the fields on the planes of the doubling tree, a Taylor series in M to Gauss-Legendre nodes, and the gradient with
-    respect to M taken on to the tensor components by autograd through M. It agrees with autograd through the whole solve to 8e-14 in complex128.
+    S-matrix with four blocks in the reference wave basis, doubling for thick layers. Its gradient comes from autograd.
   * A 1D grating uses Li's rule for anisotropic media; a crossed one Laurent's rule (`factorization` "li" and "normal" are refused there).
   * Validated in complex128 against Berreman's 4 x 4 method (uniform slabs, 2e-14), modal RCWA with an eigendecomposition of the 4N matrix (patterned
     layers, 2e-13), central differences (also at an order at cutoff in the layer) and the isotropic route; complex64 on CUDA within 4e-5.
-  * On an RTX 3060, 9 solves at (9, 9) orders: a full tensor (1444 x 1444) takes 0.68 s for the value and 0.79 s with the gradient (autograd: 1.9 s),
-    3.2 times an isotropic layer, and 22 times faster than the eigendecomposition of the same matrices (`benchmarks/bench_anisotropic.py`).
+  * On an RTX 3060, 9 solves at (9, 9) orders: a full tensor (1444 x 1444) takes 0.68 s for the value, 3.2 times an isotropic layer and 19 times faster than the eigendecomposition of the same matrices (`benchmarks/bench_anisotropic.py`).
 
 Isotropic inputs (also a tensor that is a multiple of the identity) take the same route as before and give the same results bit for bit.
 
