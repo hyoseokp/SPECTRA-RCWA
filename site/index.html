@@ -119,8 +119,8 @@ footer{padding-block:28px 40px; border-top:1px solid var(--rule); color:var(--mu
     <a class="btn" href="https://arxiv.org/abs/2611.30305">arXiv:2611.30305</a>
   </div>
   <figure class="figure">
-    <img src="assets/fig1_concept.png" width="2100" height="915" alt="Modal RCWA with one eigendecomposition per solve, one solve after another, against SPECTRA-RCWA: cosine, sine and G series of the layer matrix, smooth at a cutoff, all solves in one batch of matrix products, thick layers by doubling">
-    <figcaption>All solves of an objective as one batch of matrix products. (a) Modal RCWA diagonalises the layer matrix A = VΛV⁻¹ and propagates each mode with the square root of its eigenvalue; SPECTRA-RCWA builds the exact transfer matrix from C, S and G, power series in A that stay smooth at the cutoff of an order, with products 8 times cheaper and matrices 4 times smaller. (b) Modal codes decompose A one solve after another; SPECTRA-RCWA propagates all B solves in one batch, joins thick layers by doubling and takes the gradient from one adjoint field.</figcaption>
+    <img src="assets/fig1_concept.png" width="2100" height="1275" alt="One layer step built from matrix products of the layer matrix, smooth at a cutoff, and a GPU with few cores busy for modal RCWA against all cores busy for SPECTRA-RCWA">
+    <figcaption>All solves of an objective as one batch of matrix products. (a) One layer step, exp(−iωdM), built from matrix products alone: the power series C, S and G of A = PQ fill the even (diagonal) and odd (off-diagonal) blocks, with products 8 times cheaper and matrices 4 times smaller than with M, and stay smooth at the cutoff of an order, where the square root of modal RCWA has no derivative. (b) Modal RCWA diagonalises one solve at a time and keeps few GPU cores busy; SPECTRA-RCWA sends all B solves as one batch, occupies the whole GPU and takes the gradient from one adjoint field. On the paper's imaging objective it is 42 to 212 times faster than modal GPU codes, and forward evaluation about 2500 times faster than S4 on 12 CPU cores.</figcaption>
   </figure>
 </div>
 
