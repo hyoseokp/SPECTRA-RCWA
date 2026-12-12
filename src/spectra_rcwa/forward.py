@@ -50,6 +50,12 @@ def _take(x: torch.Tensor, *index) -> torch.Tensor:
     return torch.complex(x.real[(slice(None), *index)], x.imag[(slice(None), *index)])
 
 
+def _wavelength(w):
+    """A wavelength as a float, or as a complex number if it has an imaginary part (a complex frequency 1 / w)."""
+    w = complex(w)
+    return w if w.imag != 0 else w.real
+
+
 def _eps(value: Permittivity, wl_um: float) -> complex:
     v = anisotropy.material(value(wl_um) if callable(value) else value)
     if isinstance(v, np.ndarray):
@@ -146,7 +152,8 @@ class ColorRouterForward:
     Args:
         stack: the layer stack.
         rays: pupil rays (see :func:`spectra_rcwa.pupil.shifted_disk_pupil`).
-        wavelengths_nm: wavelengths.
+        wavelengths_nm: wavelengths.  A complex wavelength is the complex frequency 1 / wavelength (Im < 0, a decaying resonance, for Im(wavelength) > 0);
+            such solves have no detector plane or power, only the field amplitudes of :meth:`amplitudes`.
         device, dtype: torch device (None: CUDA if there is one and it can run ``dtype``, otherwise the CPU; complex64 on CUDA needs torch >= 2.8) and complex dtype (complex64 for speed, complex128 for
             reference values).  One GPU per process: the kernels belong to the current CUDA device.
         config: solver options; defaults to DEFAULT.
@@ -172,7 +179,8 @@ class ColorRouterForward:
             raise ValueError("the kernels belong to the current CUDA device: select the GPU with CUDA_VISIBLE_DEVICES or torch.cuda.set_device first")
         self.cdt = dtype
         self.rdt = torch.float64 if dtype == torch.complex128 else torch.float32
-        self.wavelengths_nm = tuple(float(w) for w in (wavelengths_nm if hasattr(wavelengths_nm, "__iter__") else (wavelengths_nm,)))
+        self.wavelengths_nm = tuple(_wavelength(w) for w in (wavelengths_nm if hasattr(wavelengths_nm, "__iter__") else (wavelengths_nm,)))
+        self.complex_frequency = any(isinstance(w, complex) for w in self.wavelengths_nm)
         self.rays = tuple(rays)
         self.chunk = chunk
         self.verbose_guard = verbose_guard
@@ -409,7 +417,7 @@ class ColorRouterForward:
     def _layer_block(self, e_all, einv_all, g: SolveGeometry, thickness: float):
         if self.anisotropy == "full":
             return anisotropy.layer_block(self, e_all, einv_all, g, thickness)
-        ops = adjoint.LayerOps(e_all[g.lam_index], einv_all[g.lam_index], g.kx, g.ky)
+        ops = adjoint.LayerOps(e_all[g.lam_index], einv_all[g.lam_index], *g.k_transverse())
         doublings = blocks.doublings_for(self._max_phase(g) * thickness, self.config)
         return blocks.layer_block(ops, g.omega, thickness, blocks.reference_admittance(g), self.config, doublings)
 
@@ -439,6 +447,8 @@ class ColorRouterForward:
         substrate of ``self.stack``.  ``layers``, top first: (density [H, W], thickness in um) or a stored layer_block.
         In place of a density, the permittivity matrices of :meth:`_rows`."""
         self._prepare()
+        if self.complex_frequency and torch.is_grad_enabled() and any(torch.is_tensor(v) and v.requires_grad for x in layers for v in x):
+            raise NotImplementedError("gradients are for real frequencies; at a complex frequency solve under torch.no_grad()")
         stored = [isinstance(x[1], BDD) or torch.is_tensor(x[1]) and x[1].ndim == 3 for x in layers]          # a stored block is (T, R); anything else is (density, thickness)
         densities = [x[0] for x, s in zip(layers, stored) if not s]
         e_all, einv_all = self._rows(densities) if densities else (None, None)
@@ -455,6 +465,8 @@ class ColorRouterForward:
         """(T, R), each [b, N, 2]: the power in every diffraction order of the substrate and of the superstrate over the incident power, for the
         stack of :meth:`stack_field`.  The orders are those of ``order_list``; in the rectangular truncation (m, n) has index
         (m + ox) * (2 oy + 1) + (n + oy).  The columns are the two incident polarisations."""
+        if self.complex_frequency:
+            raise ValueError("power is defined at a real frequency: use amplitudes at a complex one")
         g = self._solves(0, solves)
         below, top = self.stack_field(layers, solves, return_top=True)
         n = self.n_orders
@@ -465,6 +477,14 @@ class ColorRouterForward:
 
         incident = flux(g.e_in, g.vi).sum(1, keepdim=True)
         return flux(below, g.vo) / incident, flux(top - g.e_in, g.vi) / incident
+
+    def amplitudes(self, layers, solves=None):
+        """(t, r), each [b, 2N, 2]: the tangential electric field (E_x of the N orders, then E_y) transmitted just below the stack of
+        :meth:`stack_field` and reflected just above it, for the two incident columns of ``e_in`` (unit p-like and s-like plane waves).
+        They are analytic in the frequency, so they hold at a complex frequency as well, where their poles are the resonances of the stack."""
+        g = self._solves(0, solves)
+        below, top = self.stack_field(layers, solves, return_top=True)
+        return below, top - g.e_in
 
     def _hand_adjoint(self) -> bool:
         return self.config.handwritten_backward
@@ -560,6 +580,8 @@ class ColorRouterForward:
         """Tabs[density, well, wavelength] for D densities [D, H, W], all solves in one batch."""
         if densities.ndim != 3 or tuple(densities.shape[1:]) != self.shape:
             raise ValueError("densities must be [D, *density_shape]")
+        if self.complex_frequency:
+            raise ValueError("a complex frequency has no detector-plane power: use amplitudes")
         n_d = densities.shape[0]
         e_all, einv_all = self._econv(densities)
         n_solves = len(self.solve_spec)

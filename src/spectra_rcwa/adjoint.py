@@ -42,9 +42,9 @@ class LayerOps:
         self.exx, self.eyy = e[:, 0], e[:, 1]
         self.exy = e[:, 2] if e.shape[1] >= 3 else None
         self.eyx = e[:, 3] if e.shape[1] >= 4 else self.exy
-        self.kx, self.ky = kx.real, ky.real                            # the transverse wave vector is real
+        self.kx, self.ky = kx, ky                                      # real, or complex at a complex frequency (SolveGeometry.k_transverse)
         self.n = kx.shape[-1]
-        self.fused = e.is_cuda and e.dtype == torch.complex64 and not torch.is_grad_enabled()
+        self.fused = e.is_cuda and e.dtype == torch.complex64 and not torch.is_grad_enabled() and not kx.is_complex()
         self.p, self.q = None, None
         if torch.is_grad_enabled():
             kxc, kyc = self.kx[:, :, None], self.ky[:, :, None]
@@ -297,7 +297,7 @@ def solve_stack(fwd, e_all, einv_all, layers, keep=False):
             y, rho = (None, out) if seg.linked else (out, None)
             segs.append(seg)
             continue
-        ops = LayerOps(e_all[g.lam_index], einv_all[g.lam_index], g.kx, g.ky)
+        ops = LayerOps(e_all[g.lam_index], einv_all[g.lam_index], *g.k_transverse())
         cut, steps = cuts[i], steps_of[i]
         if block[i]:
             doublings = blocks.doublings_for(cut, cfg)

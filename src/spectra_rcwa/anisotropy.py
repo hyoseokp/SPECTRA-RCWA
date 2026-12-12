@@ -225,7 +225,7 @@ def _segments(fwd, e_all, einv_all, layers, ms, keep):
         if e.shape[1] == FULL:
             s = double(step_smatrix(m, wh, y0, cfg), doublings, cfg, tree)
         else:                                                           # 2N, as a layer of a stack without a full tensor
-            ops = LayerOps(e, z, g.kx, g.ky)
+            ops = LayerOps(e, z, *g.k_transverse())
             c, sc, gc = matfun.cos_sinc(ops.pq(), wh, cfg)
             t, r, halves = blocks.double_block(*blocks.thin_block(ops, c, sc, gc, wh, y0, cfg), doublings, cfg, keep)
             s = (t, r, t, r)
@@ -388,7 +388,7 @@ class StackSolve(torch.autograd.Function):
 def layer_block(fwd, e_all, einv_all, g, thickness: float):
     """The stored block of a layer with a full tensor: (T_down, R_top, T_up, R_bottom)."""
     e, z = e_all[g.lam_index], einv_all[g.lam_index]
-    seg = _segments(fwd, e_all, einv_all, [(g, thickness)], [m_matrix(e, z, g.kx.real, g.ky.real)], False)[0]
+    seg = _segments(fwd, e_all, einv_all, [(g, thickness)], [m_matrix(e, z, *g.k_transverse())], False)[0]
     return seg.s
 
 
@@ -401,7 +401,7 @@ def solve_stack(fwd, e_all, einv_all, layers):
     stored = [x for _, layer in layers if isinstance(layer, tuple) for x in layer]
     hand = (torch.is_grad_enabled() and fwd._hand_adjoint() and e_all is not None and (e_all.requires_grad or einv_all.requires_grad)
             and not any(torch.is_tensor(x) and x.requires_grad for x in stored))
-    ms = [dense_m(e_all[g.lam_index], einv_all[g.lam_index], g.kx.real, g.ky.real) if full or hand else None
+    ms = [dense_m(e_all[g.lam_index], einv_all[g.lam_index], *g.k_transverse()) if full or hand else None
           for g, layer in layers if not isinstance(layer, tuple)]
     if hand:
         return StackSolve.apply(e_all, einv_all, fwd, layers, *ms)

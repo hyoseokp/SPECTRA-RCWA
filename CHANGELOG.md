@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Added
+* Complex frequencies. `problem.amplitudes` returns the complex tangential field of every reflected and transmitted order for unit p and s
+  incidence, at real wavelengths or at `frequencies` in 1/um (c = 1, as in S4), each a number or [re, im]; `ColorRouterForward.amplitudes`
+  does the same for a forward built with complex wavelengths (1 / f). At a complex frequency the in-plane wavevector is real, that of Re(f) in
+  the direction of incidence (as in S4), and the superstrate and substrate take the analytic continuation of the outgoing waves
+  (Re kz + Im kz > 0, the branch cut away from the real axis). The layer step needs no change: cos and sinc are even in the square root of
+  the layer matrix. Poles of the amplitudes are the resonances: for lamellar gratings at 0, 5 and 10 degrees (Q 30 to 290) Newton on 1/r
+  finds the poles S4 finds to 1e-10; a slab matches the Airy formula to 1e-8, and at normal incidence the amplitudes satisfy Cauchy's
+  formula across the real axis to 1e-14. Powers (`solve`, `efficiencies`, the wells) and gradients are refused at a complex frequency.
+  Real-frequency results are unchanged bit for bit.
+
 ## 1.7.1 (2026-12-11)
 
 Changed

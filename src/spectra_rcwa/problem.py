@@ -2,7 +2,8 @@
 
 A problem names the lattice, the Fourier orders, the wavelengths, the incidence directions, the media above and below,
 and the layers, top first, each a pattern of two materials.  :func:`solve` returns the power in every diffraction order
-for p and s incidence, :func:`gradient` the derivative of one of them with respect to the density of every layer.
+for p and s incidence, :func:`gradient` the derivative of one of them with respect to the density of every layer, and
+:func:`amplitudes` the complex field of every order, also at complex frequencies (``frequencies`` in place of ``wavelengths_nm``).
 Lengths are in um, wavelengths in nm, angles in degrees; the time dependence is exp(-i w t), so absorption is Im(eps) > 0.
 """
 from __future__ import annotations
@@ -156,6 +157,23 @@ def permittivity(value):
     if isinstance(value, (list, tuple)):
         return complex(float(value[0]), float(value[1]))
     return complex(value)
+
+
+def _wavelengths_nm(problem) -> list:
+    """The wavelengths in nm: ``wavelengths_nm``, or 1000 / f for ``frequencies`` f in 1/um (c = 1, as in S4), each a number or [re, im];
+    a complex frequency gives a complex wavelength."""
+    if "frequencies" in problem:
+        if "wavelengths_nm" in problem:
+            raise ValueError("give wavelengths_nm or frequencies, not both")
+        out = []
+        for f in problem["frequencies"]:
+            f = permittivity(f)                                        # a number or [re, im]
+            if f.real <= 0:
+                raise ValueError(f"frequency {f}: the real part must be positive")
+            w = 1000.0 / f
+            out.append(w if f.imag != 0 else w.real)
+        return out
+    return [float(w) for w in problem["wavelengths_nm"]]
 
 
 def _orders(problem) -> tuple[int, int]:
@@ -470,10 +488,11 @@ def check(problem: dict) -> dict:
             except Exception as exc:  # noqa: BLE001 - reported to the caller
                 errors.append(f"layer {i}: {exc}")
         size = 2 * n_orders
-        solves = len(problem["wavelengths_nm"]) * len(incid)
+        wavelengths = _wavelengths_nm(problem)
+        solves = len(wavelengths) * len(incid)
         if size > 1200 and _device_dtype(problem)[0] == "cpu":
             warnings.append(f"layer matrices of {size} x {size} on the CPU take seconds to minutes per solve; a CUDA GPU with precision 'single' is much faster")
-        for wl in problem["wavelengths_nm"]:
+        for wl in (w for w in wavelengths if not isinstance(w, complex)):
             for inc in incid:
                 gap = _rayleigh_gap(problem, wl, inc)
                 if gap < 1e-3:
@@ -514,7 +533,7 @@ def _forward(problem, eps_design=None, eps_fill=None, orders=None):
                   lattice_angle_deg=_angle(problem), truncation=problem.get("truncation", "auto"))
     incid = problem.get("incidence") or [dict(theta_deg=0.0, phi_deg=0.0)]
     rays = tuple(Ray(math.radians(float(i.get("theta_deg", 0.0))), math.radians(float(i.get("phi_deg", 0.0))), 1.0, n_in) for i in incid)
-    return ColorRouterForward(stack=stack, rays=rays, wavelengths_nm=[float(w) for w in problem["wavelengths_nm"]],
+    return ColorRouterForward(stack=stack, rays=rays, wavelengths_nm=_wavelengths_nm(problem),
                               device=device, dtype=dtype, config=DEFAULT.replace(factorization=problem.get("factorization", "auto")))
 
 
@@ -594,6 +613,8 @@ def solve(problem: dict, threshold: float = 1e-6) -> dict:
     Returns a dict: ``results`` (one entry per wavelength and direction, orders with an efficiency above ``threshold``),
     ``arrays`` (numpy T and R [wavelength, direction, order, (p, s)], and the order list) and the report of :func:`check`."""
     report = _raise_if_invalid(problem)
+    if any(isinstance(w, complex) for w in _wavelengths_nm(problem)):
+        raise ValueError("efficiencies are powers, defined at real frequencies; at a complex frequency use amplitudes")
     fwd = _forward(problem)
     with torch.no_grad():
         rhos = _tensors(problem, fwd)
@@ -635,6 +656,38 @@ def solve(problem: dict, threshold: float = 1e-6) -> dict:
                   if lossless else "an absorbing stack: 1 - T - R is the absorbed power")
     return dict(results=results, checks=checks, report=report,
                 arrays=dict(T=t, R=r, orders=np.asarray(orders), wavelengths_nm=np.asarray(fwd.wavelengths_nm)))
+
+
+def amplitudes(problem: dict) -> dict:
+    """Complex field of every diffraction order for unit p and s incidence, at real or complex frequencies.
+
+    Returns ``arrays``: ``t`` and ``r`` [frequency, direction, order, (E_x, E_y), (p, s)], the tangential electric field transmitted just
+    below the stack and reflected just above it; ``orders``; ``frequencies`` (complex, 1/um) and ``wavelengths_nm``; and the report of
+    :func:`check`.  The incident p wave has the tangential field cos(theta) (cos(phi), sin(phi)), the s wave (-sin(phi), cos(phi)).  At a
+    complex frequency f the in-plane wavevector is real, 2 pi Re(f) n sin(theta) in the direction of the incidence, as in S4, and the superstrate
+    and substrate take the analytic continuation of the outgoing waves.  t and r are then the continuation of the real-frequency amplitudes
+    (analytic in f at normal incidence, where the in-plane wavevector is zero), and their poles are the resonances of the stack at that
+    real Bloch wavevector (Im f < 0 for a decaying one, time dependence exp(-i w t)).  Real wavelengths are solved with the
+    Rayleigh nudge, complex ones without."""
+    report = _raise_if_invalid(problem)
+    fwd = _forward(problem)
+    with torch.no_grad():
+        layers = _layers(problem, fwd, _tensors(problem, fwd))
+        t, r = fwd.amplitudes(layers)
+    phi = torch.tensor([s[4] for s in fwd.solve_spec], dtype=fwd.rdt, device=fwd.device)
+    c, s = torch.cos(phi)[:, None, None].to(t.dtype), torch.sin(phi)[:, None, None].to(t.dtype)
+
+    def ps(a):                                       # columns p cos(phi) - s sin(phi), p sin(phi) + s cos(phi) -> p, s
+        return torch.cat((c * a[..., :1] + s * a[..., 1:], -s * a[..., :1] + c * a[..., 1:]), -1)
+
+    n_wl, n_dir, n = len(fwd.wavelengths_nm), len(fwd.rays), fwd.n_orders
+
+    def arrange(a):                                  # [b, 2N, 2] -> [frequency, direction, order, (x, y), (p, s)]
+        return ps(a).to(torch.complex128).cpu().numpy().reshape(n_wl, n_dir, 2, n, 2).transpose(0, 1, 3, 2, 4)
+
+    wl = np.asarray(fwd.wavelengths_nm, dtype=complex)
+    return dict(arrays=dict(t=arrange(t), r=arrange(r), orders=np.asarray(fwd.order_list), frequencies=1000.0 / wl, wavelengths_nm=wl),
+                report=report)
 
 
 def gradient(problem: dict, order=(0, 0), side: str = "T", polarisation: str = "unpolarised", fd_check: bool = False) -> dict:

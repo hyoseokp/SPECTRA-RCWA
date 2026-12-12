@@ -106,14 +106,19 @@ class BDD:
                           x1 * self.b[..., None, :] + x2 * self.d[..., None, :]), dim=-1)
 
 
-def _kz(eps, kx, ky):
+def _kz(eps, kx, ky, continued: bool = False):
+    """kz of the orders in a homogeneous medium, outgoing or decaying.  At a real frequency Im kz >= 0.  ``continued``: the analytic
+    continuation of that choice to a complex frequency, Re kz + Im kz > 0, with its branch cut where kz^2 is negative imaginary, away from
+    the real axis; a leaky order of a resonance at Im w < 0 then has Im kz < 0, a field that grows away from the stack."""
     kz = torch.sqrt(eps - kx ** 2 - ky ** 2)
+    if continued:
+        return torch.where(kz.real + kz.imag < 0, -kz, kz)
     return torch.where(torch.imag(kz) < 0, torch.conj(kz), kz)
 
 
-def homogeneous_v(eps, kx, ky) -> BDD:
+def homogeneous_v(eps, kx, ky, continued: bool = False) -> BDD:
     """torcwa's E-to-H matrix of a homogeneous medium (mu = 1), in BDD form."""
-    kz = _kz(eps, kx, ky)
+    kz = _kz(eps, kx, ky, continued)
     return BDD(-ky * kx / kz, -kz - ky ** 2 / kz, kz + kx ** 2 / kz, kx * ky / kz)
 
 
@@ -142,6 +147,11 @@ class SolveGeometry:
     phase_y: torch.Tensor | None  # [B, Sy, Oy]
     thickness: float
     orders: tuple[int, int]
+    complex_frequency: bool = False  # kx, ky complex: solved at a complex frequency
+
+    def k_transverse(self):
+        """(kx, ky) for the layer matrices: real at a real frequency, complex at a complex one."""
+        return (self.kx, self.ky) if self.complex_frequency else (self.kx.real, self.ky.real)
 
     def to(self, cdt) -> "SolveGeometry":
         """The same constants in another complex dtype."""
@@ -156,6 +166,9 @@ def build_geometry(solves, *, orders, detector_samples, period, thickness, detec
                    eps_in_fn, eps_out_fn, cdt=torch.complex64, order_list=None, lattice_angle_deg=90.0) -> SolveGeometry:
     """Constants for a list of solves ``(lam_idx, ray_idx, wl_um, theta, phi, nudge)``.
 
+    A complex ``wl_um`` is the complex frequency 1 / wl_um, solved without the nudge.  Its in-plane wavevector is real, that of the real part
+    of the frequency in the direction (theta, phi), as in S4, so that a pole is a resonance at a real Bloch wavevector; the superstrate and
+    substrate take the continued branch of kz (:func:`_kz`).
     ``theta`` is the polar angle in the input medium, ``thickness`` the layer thickness and ``detector_z``
     the depth of the detector plane below the layer (all lengths in um).  ``order_list``: the orders kept, by default the full rectangle."""
     rdt = torch.float64 if cdt == torch.complex128 else torch.float32
@@ -172,8 +185,10 @@ def build_geometry(solves, *, orders, detector_samples, period, thickness, detec
     ref = n_orders // 2  # the (0, 0) order: n varies fastest, as in torcwa, and the orders come in pairs +-(m, n)
 
     rows = {k: [] for k in ("omega", "kx", "ky", "eps_out", "eps_in", "kx0", "ky0", "freq")}
-    lam_idx, ray_idx, nudges, phis, thetas = [], [], [], [], []
+    lam_idx, ray_idx, nudges, phis, thetas, complex_rows = [], [], [], [], [], []
     for (li, ri, wl, theta, phi, nudge) in solves:
+        cplx = isinstance(wl, complex) and wl.imag != 0
+        nudge = 0.0 if cplx else nudge
         freq = (1.0 / wl) * (1.0 + nudge)
         freq_t = torch.as_tensor(freq, dtype=cdt, device=device)
         eps_in = torch.as_tensor(eps_in_fn(wl), dtype=cdt, device=device)
@@ -183,6 +198,8 @@ def build_geometry(solves, *, orders, detector_samples, period, thickness, detec
         n_in = torch.real(torch.sqrt(eps_in))
         kx0 = n_in * torch.sin(inc) * torch.cos(azi)
         ky0 = n_in * torch.sin(inc) * torch.sin(azi)
+        if cplx:                                                       # k / w with the real k of Re(w)
+            kx0, ky0 = kx0 * (freq.real / freq), ky0 * (freq.real / freq)
         if lattice_angle_deg == 90:
             gx, gy = 1 / (lx * freq_t), 1 / (ly * freq_t)
             ky = ky0 + order_n * gy
@@ -202,6 +219,7 @@ def build_geometry(solves, *, orders, detector_samples, period, thickness, detec
         nudges.append(nudge)
         phis.append(phi)
         thetas.append(theta)
+        complex_rows.append(cplx)
 
     omega = torch.stack(rows["omega"])
     kx = torch.stack(rows["kx"])
@@ -211,10 +229,11 @@ def build_geometry(solves, *, orders, detector_samples, period, thickness, detec
     kx_axis = torch.stack(rows["kx0"])          # [B, Ox]
     ky_axis = torch.stack(rows["ky0"])          # [B, Oy]
 
+    continued = any(complex_rows)
     one = torch.ones_like(eps_in)
-    vf = homogeneous_v(one[:, None], kx, ky)
-    vi = homogeneous_v(eps_in[:, None], kx, ky)
-    vo = homogeneous_v(eps_out[:, None], kx, ky)
+    vf = homogeneous_v(one[:, None], kx, ky, continued)
+    vi = homogeneous_v(eps_in[:, None], kx, ky, continued)
+    vo = homogeneous_v(eps_out[:, None], kx, ky, continued)
 
     # input layer S-matrix (torcwa _kvectors, 'Sin')
     t1 = (vf + vi).inverse()
@@ -237,13 +256,13 @@ def build_geometry(solves, *, orders, detector_samples, period, thickness, detec
     for b in range(B):
         phi = phis[b]
         for p, (ap, as_) in enumerate(((math.cos(phi), -math.sin(phi)), (math.sin(phi), math.cos(phi)))):
-            ci = torch.cos(inc_in[b, ref])
-            az = azi_all[b, ref] if thetas[b] != 0 else torch.as_tensor(phi, dtype=azi_all.dtype, device=device)   # atan2(0, 0) loses the azimuth at normal incidence
+            ci = torch.cos(inc_in[b, ref]) if not complex_rows[b] else math.cos(thetas[b])     # at a complex frequency: the direction at Re(w)
+            az = azi_all[b, ref] if thetas[b] != 0 and not complex_rows[b] else torch.as_tensor(phi, dtype=azi_all.dtype, device=device)   # atan2(0, 0) loses the azimuth at normal incidence
             e_in[b, ref, p] = ap * ci * torch.cos(az) + as_ * (-torch.sin(az))
             e_in[b, ref + n_orders, p] = ap * ci * torch.sin(az) + as_ * torch.cos(az)
 
     # output-layer field phase (torcwa field_xy, layer_num == layer_N, forward)
-    kz_out_field = _kz(eps_out[:, None], kx, ky)
+    kz_out_field = _kz(eps_out[:, None], kx, ky, continued)
     zph = torch.exp(1j * omega[:, None] * kz_out_field * float(detector_z))
     out_phase = torch.cat((zph, zph), dim=-1)
 
@@ -283,5 +302,5 @@ def build_geometry(solves, *, orders, detector_samples, period, thickness, detec
         vf_inv=vf.inverse(), vi=vi, sin11=sin11, sin12=sin12, sout11=sout11, sout21=sout21,
         e_in=e_in, out_phase=out_phase, vo=vo, coef=coef,
         phase_x=phase_x, phase_y=phase_y,
-        thickness=float(thickness), orders=orders,
+        thickness=float(thickness), orders=orders, complex_frequency=continued,
     )
