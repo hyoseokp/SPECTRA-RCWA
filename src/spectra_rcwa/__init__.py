@@ -6,7 +6,7 @@ from .boundary import boundary_direct, layer_smatrix
 from .multilayer import MultiLayerForward
 from .pupil import shifted_disk_pupil
 
-__version__ = "1.7.1"
+__version__ = "1.7.2"
 
 __all__ = [
     "RCWAForward", "AUTOGRAD_ROUTE",
