@@ -5,6 +5,10 @@
 Changed
 * Renamed the general forward model from `ColorRouterForward` to `RCWAForward`. The former name remains available as an alias until 2.0.
 
+Internal
+* The 2N and 4N adjoints now share field reconstruction through the doubling tree and Gauss-Legendre quadrature.
+  Moved four-block Redheffer doubling to `spectra_rcwa.blocks` alongside the symmetric routine.
+
 ## 1.7.1 (2026-12-13)
 
 Added

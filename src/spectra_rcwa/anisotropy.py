@@ -139,16 +139,12 @@ def m_matrix(e, z, kx, ky):
     return m0 + m
 
 
-def _shift(x):
-    return x + torch.eye(x.shape[-1], dtype=x.dtype, device=x.device)
-
-
 def step_smatrix(m, wh, y0: BDD, cfg):
     """(T_down, R_top, T_up, R_bottom) of a step w h of a layer with the matrix M, in the basis of ``y0``; wh [B, 1, 1]."""
     n2 = m.shape[-1] // 2
     e, sc, _ = matfun.cos_sinc(matmul(m, m), wh, cfg)
     s = (1j * wh) * matmul(m, sc)                                       # i w h M sinc(w h M)
-    c = _shift(e)                                                       # cos(w h M)
+    c = blocks.add_identity(e)                                         # cos(w h M)
     z0 = y0.inverse()
 
     def quarters(f):
@@ -162,24 +158,6 @@ def step_smatrix(m, wh, y0: BDD, cfg):
     td = matfun.inverse(p11, cfg.layer_inverse)
     tu = matfun.inverse(q22, cfg.layer_inverse)
     return td, -matmul(tu, q21), tu, -matmul(td, p12)
-
-
-def double(s, doublings: int, cfg, tree=None):
-    """``doublings`` Redheffer products of a block (T_down, R_top, T_up, R_bottom) with itself; with a list ``tree``, the halves of each product
-    are appended, thinnest first, as (T_down, R_top, T_up, R_bottom, X)."""
-    td, rt, tu, rb = s
-    for _ in range(doublings):
-        x = matfun.inverse(_shift(-matmul(rb, rt)), cfg.layer_inverse)
-        if tree is not None:
-            tree.append((td, rt, tu, rb, x))
-        xtd, xrb = matmul(x, td), matmul(x, rb)
-        td, rt, tu, rb = (matmul(td, xtd), rt + matmul(tu, matmul(rt, xtd)), matmul(tu, _shift(matmul(rt, xrb)) @ tu),
-                          rb + matmul(td, matmul(xrb, tu)))
-    return td, rt, tu, rb
-
-
-def _dense(x):
-    return x.dense() if isinstance(x, BDD) else x
 
 
 def dense_m(e, z, kx, ky):
@@ -209,7 +187,7 @@ def _segments(fwd, e_all, einv_all, layers, ms, keep):
     for g, layer in layers:
         y0 = blocks.reference_admittance(g)
         if isinstance(layer, tuple):
-            s = tuple(_dense(x) for x in layer)
+            s = tuple(blocks.dense(x) for x in layer)
             segs.append(_Seg(s if len(s) == 4 else (s[0], s[1], s[0], s[1]), y0))
             continue
         m = next(mi)
@@ -221,17 +199,15 @@ def _segments(fwd, e_all, einv_all, layers, ms, keep):
             doublings = blocks.doublings_for(rate * layer, cfg)
         h = layer / 2 ** doublings
         wh = g.omega[:, None, None] * h
-        tree = [] if keep else None
         if e.shape[1] == FULL:
-            s = double(step_smatrix(m, wh, y0, cfg), doublings, cfg, tree)
+            tree = [] if keep else None
+            s = blocks.double(step_smatrix(m, wh, y0, cfg), doublings, cfg, tree)
         else:                                                           # 2N, as a layer of a stack without a full tensor
             ops = LayerOps(e, z, *g.k_transverse())
             c, sc, gc = matfun.cos_sinc(ops.pq(), wh, cfg)
-            t, r, halves = blocks.double_block(*blocks.thin_block(ops, c, sc, gc, wh, y0, cfg), doublings, cfg, keep)
+            t, r, tree = blocks.double_block(*blocks.thin_block(ops, c, sc, gc, wh, y0, cfg), doublings, cfg, keep)
             s = (t, r, t, r)
-            if keep:
-                tree += [(a, b, a, b, x) for a, b, x in halves]
-        segs.append(_Seg(s, y0, m if keep else None, tree, g.omega.real, h, rate * h / 2.0))
+        segs.append(_Seg(s, y0, m if keep else None, tree if keep else None, g.omega.real, h, rate * h / 2.0))
     return segs
 
 
@@ -247,11 +223,11 @@ def _solve(fwd, e_all, einv_all, layers, ms, keep=False):
     g0 = layers[0][0]
     y0 = blocks.reference_admittance(g0)
     segs = _segments(fwd, e_all, einv_all, layers, ms, keep)
-    rho_o = _dense((y0 + g0.vo).inverse().matmul_bdd(y0 - g0.vo))      # b = rho a in the substrate's wave basis
+    rho_o = blocks.dense((y0 + g0.vo).inverse().matmul_bdd(y0 - g0.vo))  # b = rho a in the substrate's wave basis
     rho = rho_o
     for seg in reversed(segs):
         td, rt, tu, rb = seg.s
-        k = matfun.inverse(_shift(-matmul(rb, rho)), cfg.layer_inverse)
+        k = matfun.inverse(blocks.add_identity(-matmul(rb, rho)), cfg.layer_inverse)
         x = matmul(k, td)                                               # a below = x a above
         if keep:
             seg.rho, seg.k, seg.xd = rho, k, x
@@ -261,8 +237,8 @@ def _solve(fwd, e_all, einv_all, layers, ms, keep=False):
         seg.rho_top = rho
     zi = (y0 + g0.vi).inverse()
     tau = zi.left(2.0 * g0.vi.left(g0.e_in))
-    rho_i = _dense(zi.matmul_bdd(y0 - g0.vi))
-    x_top = _shift(-(rho_i @ rho))
+    rho_i = blocks.dense(zi.matmul_bdd(y0 - g0.vi))
+    x_top = blocks.add_identity(-(rho_i @ rho))
     a = lapack.solve(x_top, tau)
     top = a + rho @ a
     for seg in segs:
@@ -271,63 +247,21 @@ def _solve(fwd, e_all, einv_all, layers, ms, keep=False):
     return a + rho_o @ a, top, _State(segs, rho_o, rho_i, x_top) if keep else None
 
 
-def _planes(seg, a_t, b_t, a_b, b_b, p_t, q_t, p_b, q_b):
-    """(psi, lambda) on the planes of a layer, top to bottom, each [b, 4N, cols], from the wave amplitudes (a, b) of the field and (p, q) of the
-    adjoint at its ends, through the tree of its doubling."""
-    levels = len(seg.tree)
-    count = 2 ** levels
-    aa, bb, pp, qq = {0: a_t, count: a_b}, {0: b_t, count: b_b}, {0: p_t, count: p_b}, {0: q_t, count: q_b}
-    cols = a_t.shape[-1]
-    for td, rt, tu, rb, x in reversed(seg.tree):
-        stride = count
-        count //= 2
-        pos = range(0, 2 ** levels, stride)
-        at, bbot = torch.cat([aa[i] for i in pos], -1), torch.cat([bb[i + stride] for i in pos], -1)
-        qt, pbot = torch.cat([qq[i] for i in pos], -1), torch.cat([pp[i + stride] for i in pos], -1)
-        tb, tq = tu @ bbot, tu.mH @ qt
-        am = x @ (td @ at + rb @ tb)                                    # a_m = T_d a_t + R_b b_m,  b_m = R_t a_m + T_u b_b
-        bm = rt @ am + tb
-        pm = x.mH @ (td.mH @ pbot - rt.mH @ tq)                         # p_m = T_d^H p_b - R_t^H q_m,  q_m = T_u^H q_t - R_b^H p_m
-        qm = tq - rb.mH @ pm
-        for k, i in enumerate(pos):
-            sl = slice(k * cols, (k + 1) * cols)
-            aa[i + count], bb[i + count], pp[i + count], qq[i + count] = am[..., sl], bm[..., sl], pm[..., sl], qm[..., sl]
-    y0, z0h = seg.y0, seg.y0.inverse().mh()
-    idx = sorted(aa)
-    psi = [torch.cat((aa[i] + bb[i], y0.left(aa[i] - bb[i])), 1) for i in idx]
-    lam = [0.5 * torch.cat((pp[i] + qq[i], z0h.left(pp[i] - qq[i])), 1) for i in idx]
-    return psi, lam
-
-
-def _m_gradient(seg, psi_pl, lam_pl, cfg):
+def _m_gradient(seg, e_pl, h_pl, a_pl, b_pl, cfg):
     """-i w int lambda psi^H dz over the layer, [b, 4N, 4N]: the gradient with respect to M.  From each plane a Taylor series in M (and M^H for the
     adjoint) gives the fields on the Gauss-Legendre nodes of the half steps next to it, as for the 2N route in :mod:`spectra_rcwa.adjoint`."""
-    from .adjoint import ADJOINT_STEP, _gauss, _order
+    from .adjoint import _quadrature
     m = seg.m
-    dt = m.dtype
-    nodes = cfg.adjoint_nodes if dt == torch.complex64 else 16
-    t_nodes, w_nodes = _gauss(2 * int(np.ceil(nodes * max(1.0, seg.x / ADJOINT_STEP) / 2.0)))
-    order = _order(seg.x, cfg.adjoint_tol if dt == torch.complex64 else 1e-16)
-    sigma = 1j * seg.omega.to(dt)[:, None, None] * (seg.h / 2.0)
-    planes, cols = len(psi_pl), psi_pl[0].shape[-1]
-    psi, lam = torch.cat(psi_pl, -1), torch.cat(lam_pl, -1)
+    order, sigma, at_nodes, w, factor = _quadrature(seg, e_pl, cfg)
+    psi = torch.cat([torch.cat(pair, 1) for pair in zip(e_pl, h_pl)], -1)
+    lam = torch.cat([torch.cat(pair, 1) for pair in zip(a_pl, b_pl)], -1)
     ps, ls, mh = [psi], [lam], m.mH
     for j in range(order):
         s = sigma / (j + 1)
         psi, lam = s * matmul(m, psi), s * matmul(mh, lam)               # (i w t h / 2)^j / j! M^j psi, and with M^H for lambda
         ps.append(psi)
         ls.append(lam)
-    powers = torch.as_tensor(np.stack([t_nodes ** j for j in range(order + 1)], 1), dtype=dt, device=m.device)
-
-    def at_nodes(items):
-        st = torch.stack(items, -1)
-        ev, od = st[..., 0::2] @ powers[:, 0::2].T, st[..., 1::2] @ powers[:, 1::2].T
-        below, above = (ev + od)[:, :, :cols * (planes - 1)], (ev - od)[:, :, cols:]
-        return torch.cat((below, above), 2).flatten(2)
-
     pn, ln = at_nodes(ps), at_nodes(ls)
-    w = torch.as_tensor(np.tile(w_nodes, 2 * cols * (planes - 1)), dtype=seg.omega.dtype, device=m.device)[None, None, :]
-    factor = (-1j * seg.omega.to(dt))[:, None, None] * seg.h
     return factor * matmul(ln * w, pn.mH)
 
 
@@ -361,8 +295,8 @@ def _adjoint(state, g_out, g_top, cfg):
             a_t = seg.a_t
             a_b = seg.xd @ a_t
             p_top = td.mH @ p_b - rt.mH @ q_t
-            psi, lam = _planes(seg, a_t, seg.rho_top @ a_t, a_b, seg.rho @ a_b, p_top, q_t, p_b, q_b)
-            grads.append(_m_gradient(seg, psi, lam, cfg))
+            planes = blocks.planes(seg.tree, seg.y0, a_t, seg.rho_top @ a_t, a_b, seg.rho @ a_b, p_top, q_t, p_b, q_b)
+            grads.append(_m_gradient(seg, *planes, cfg))
         q_t = q_b
     return grads
 

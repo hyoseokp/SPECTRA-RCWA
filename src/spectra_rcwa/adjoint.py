@@ -130,10 +130,6 @@ def _mulh(y, x):
     return y.mh().left(x) if isinstance(y, BDD) else y.mH @ x
 
 
-def _dense(y):
-    return y.dense() if isinstance(y, BDD) else y
-
-
 @dataclass
 class _Recursion:
     """A layer solved by the admittance recursion, top to bottom: ys[k] above step k, ys[k + 1] below it; e below = ds[k] e above.  On top of the stack
@@ -153,7 +149,8 @@ class _Recursion:
 
 @dataclass
 class _Block:
-    """A layer through its S-matrix; ``tree`` = [(t, r, x)] of its halves, thinnest first, empty for a stored block.  At the top of the stack ``x_top`` instead of ``inv_top``.
+    """A layer through its S-matrix.  :func:`spectra_rcwa.blocks.double_block` saves the halves in ``tree``, empty for a stored block.
+    At the top of the stack ``x_top`` replaces ``inv_top``.
     ``linked``: the layer above is a block too, so the waves go on in the same basis and neither ``inv_top`` nor an admittance is needed between them."""
 
     t: object                                                          # dense, or BDD where the layer (and what is below it) is uniform
@@ -193,18 +190,12 @@ class _State:
     top_h: torch.Tensor | None
 
 
-def _shift(x):
-    """I + x for a fresh x."""
-    x.diagonal(dim1=-2, dim2=-1).add_(1.0)
-    return x
-
-
 def _plus(y, s=1.0):
     """I + s y."""
     if isinstance(y, BDD):
         one = torch.ones_like(y.a)
         return BDD(one + s * y.a, s * y.b, s * y.c, one + s * y.d)
-    return _shift(s * y)
+    return blocks.add_identity(s * y, inplace=True)
 
 
 def _prod(x, y):
@@ -217,7 +208,7 @@ def _one_minus(x, y):
     """I - x y."""
     if isinstance(x, BDD):
         return _plus(x.matmul_bdd(y), -1.0) if isinstance(y, BDD) else bdd_left(x, y, -1, 1)
-    return bdd_right(y, x, -1, 1) if isinstance(y, BDD) else _shift(-matmul(x, y))
+    return bdd_right(y, x, -1, 1) if isinstance(y, BDD) else blocks.add_identity(-matmul(x, y), inplace=True)
 
 
 def _inverse(m, how):
@@ -269,7 +260,7 @@ def _through_block(block, y, y0, cfg, vi=None, rho=None, linked=False, keep=True
         seg.t = seg.r = seg.xb = None                                    # only the gradient needs them
     if vi is not None:
         seg.rho_i = (y0 + vi).inverse().matmul_bdd(y0 - vi)
-        seg.x_top = _Factored(_dense(_one_minus(seg.rho_i, rho_top)), cfg)
+        seg.x_top = _Factored(blocks.dense(_one_minus(seg.rho_i, rho_top)), cfg)
         return None, seg
     if not keep:
         seg.rho_top = None
@@ -317,12 +308,13 @@ def solve_stack(fwd, e_all, einv_all, layers, keep=False):
         wh = g.omega[:, None, None] * h
         e, sc, gc = matfun.cos_sinc(ops.pq(), wh, cfg)
         s = 1j * wh * sc                                              # i S, with S = w h sc; G = (w h)^2 gc
-        c, sp, qs, qgp = _shift(e), ops.p_right(s), ops.q_left(s), ops.q_left(ops.p_right((wh * wh) * gc))
+        c = blocks.add_identity(e, inplace=True)
+        sp, qs, qgp = ops.p_right(s), ops.q_left(s), ops.q_left(ops.p_right((wh * wh) * gc))
         del sc, gc, s
         seg = _Recursion(ops, g.lam_index, g.omega.real, h, turn * h / 2.0, sp, qgp, ys=[y])
         for k in range(steps):
             spy, qgpy = (bdd_right(y, sp), bdd_right(y, qgp)) if isinstance(y, BDD) else (matmul(sp, y), matmul(qgp, y))
-            f, gm = lincomb([c, spy], [1.0, -1.0]), lincomb([_dense(y), qgpy, qs], [1.0, 1.0, -1.0])      # e above = f e below, h above = gm e below
+            f, gm = lincomb([c, spy], [1.0, -1.0]), lincomb([blocks.dense(y), qgpy, qs], [1.0, 1.0, -1.0])      # e above = f e below, h above = gm e below
             if i == 0 and k == steps - 1:                              # top of the stack: V_i e + h = 2 V_i e_in for two columns, no admittance
                 top_inv = _Factored(bdd_left(g0.vi, f) + gm, cfg)
                 first = top_inv.solve(source)
@@ -378,17 +370,34 @@ def _order(x, tol):
     return j
 
 
-def _layer_gradient(seg, e_pl, h_pl, a_pl, b_pl, g_e, g_einv, cfg):
-    """Add the integral over a layer, from its planes (each [b, 2N, 2], top to bottom), to the gradients with respect to [E_xx, E_yy(, E_xy(, E_yx))] and E^-1."""
-    ops, n = seg.ops, seg.ops.n
-    dt = ops.e.dtype
+def _quadrature(seg, planes, cfg):
+    """Taylor order and half-step scale, evaluation at Gauss-Legendre nodes, weights and factor -i w h for one layer.
+    ``planes`` holds the field at each step boundary, one [batch, rows, cols] tensor per plane."""
+    dt, device, cols = planes[0].dtype, planes[0].device, planes[0].shape[-1]
+    span = cols * (len(planes) - 1)                                  # columns across all steps, before sampling at the nodes
     nodes = cfg.adjoint_nodes if dt == torch.complex64 else 16        # for a step of ADJOINT_STEP, and in proportion beyond it
     t_nodes, w_nodes = _gauss(2 * int(math.ceil(nodes * max(1.0, seg.x / ADJOINT_STEP) / 2.0)))
     order = _order(seg.x, cfg.adjoint_tol if dt == torch.complex64 else 1e-16)
-    rdt = ops.kx.dtype
-    sigma = 1j * seg.omega.to(dt)[:, None, None] * (seg.h / 2.0)
-    planes = len(e_pl)
-    cols = e_pl[0].shape[-1]
+    omega = seg.omega.to(dt)
+    sigma = 1j * omega[:, None, None] * (seg.h / 2.0)
+    factor = (-1j * omega)[:, None, None] * seg.h
+    powers = torch.as_tensor(np.stack([t_nodes ** j for j in range(order + 1)], 1), dtype=dt, device=device)
+    w = torch.as_tensor(np.tile(w_nodes, 2 * span), dtype=seg.omega.dtype, device=device)[None, None, :]
+
+    def at_nodes(items):
+        """Evaluate the Taylor terms below and above each plane, with the node index fastest."""
+        st = torch.stack(items, -1)
+        ev, od = st[..., 0::2] @ powers[:, 0::2].T, st[..., 1::2] @ powers[:, 1::2].T
+        below, above = (ev + od)[:, :, :span], (ev - od)[:, :, cols:]     # none below the last plane, none above the first
+        return torch.cat((below, above), 2).flatten(2)
+
+    return order, sigma, at_nodes, w, factor
+
+
+def _layer_gradient(seg, e_pl, h_pl, a_pl, b_pl, g_e, g_einv, cfg):
+    """Add the integral over a layer, from its planes (each [b, 2N, 2], top to bottom), to the gradients with respect to [E_xx, E_yy(, E_xy(, E_yx))] and E^-1."""
+    ops, n = seg.ops, seg.ops.n
+    order, sigma, at_nodes, w, factor = _quadrature(seg, e_pl, cfg)
     ee, hh, aa, bb = torch.cat(e_pl, -1), torch.cat(h_pl, -1), torch.cat(a_pl, -1), torch.cat(b_pl, -1)
     es, wh, bs, wa = [ee], [], [bb], []
     einv_h, ops.exx_h, ops.eyy_h = ops.einv.mH, ops.exx.mH, ops.eyy.mH
@@ -440,18 +449,7 @@ def _layer_gradient(seg, e_pl, h_pl, a_pl, b_pl, g_e, g_einv, cfg):
             aa = s * torch.cat((-kyc * w_b + u1, kxc * w_b - u2), 1)
             bb = new_b
             bs.append(bb)
-    powers = torch.as_tensor(np.stack([t_nodes ** j for j in range(order + 1)], 1), dtype=dt, device=ops.e.device)     # [q, J]
-
-    def at_nodes(items):
-        """[b, rows, m, J] of Taylor terms -> values on the nodes inside the layer, [b, rows, cols * q * 2 * (planes - 1)], the node index fastest."""
-        st = torch.stack(items, -1)
-        ev, od = st[..., 0::2] @ powers[:, 0::2].T, st[..., 1::2] @ powers[:, 1::2].T
-        below, above = (ev + od)[:, :, :cols * (planes - 1)], (ev - od)[:, :, cols:]     # none below the last plane, none above the first
-        return torch.cat((below, above), 2).flatten(2)
-
     en, wn_h, bn, wn_a = at_nodes(es), at_nodes(wh), at_nodes(bs), at_nodes(wa)
-    w = torch.as_tensor(np.tile(w_nodes, 2 * cols * (planes - 1)), dtype=rdt, device=ops.e.device)[None, None, :]
-    factor = (-1j * seg.omega.to(dt))[:, None, None] * seg.h
     g_einv.index_add_(0, seg.rows, factor * ((wn_a * w) @ wn_h.mH))
     b1, b2, e1, e2 = bn[:, :n], bn[:, n:], en[:, :n], en[:, n:]
     bw1, bw2 = b1 * w, b2 * w
@@ -461,39 +459,6 @@ def _layer_gradient(seg, e_pl, h_pl, a_pl, b_pl, g_e, g_einv, cfg):
     elif ops.exy is not None:
         parts.append(torch.baddbmm(bw2 @ e2.mH, bw1, e1.mH, alpha=-1.0))
     g_e.index_add_(0, seg.rows, factor[:, None] * torch.stack(parts, 1))
-
-
-def _block_planes(seg, a_t, b_t, a_b, b_b, p_t, q_t, p_b, q_b):
-    """Fields on the planes of a block from the wave amplitudes (a, b) and adjoint (p, q) at its ends, by its tree."""
-    levels = len(seg.tree)
-    count = 2 ** levels
-    aa, bb, pp, qq = {0: a_t}, {0: b_t}, {0: p_t}, {0: q_t}
-    aa[count], bb[count], pp[count], qq[count] = a_b, b_b, p_b, q_b
-    m = a_t.shape[-1]
-    for t, r, x in reversed(seg.tree):
-        stride = count
-        count //= 2
-        pos = range(0, 2 ** levels, stride)
-        at, bbot = torch.cat([aa[i] for i in pos], -1), torch.cat([bb[i + stride] for i in pos], -1)
-        qt, pbot = torch.cat([qq[i] for i in pos], -1), torch.cat([pp[i + stride] for i in pos], -1)
-        tb = t @ bbot
-        am = x @ (t @ at + r @ tb)
-        bm = r @ am + tb
-        th = t.mH
-        rh = r.mH
-        tq = th @ qt
-        pm = x.mH @ (th @ pbot - rh @ tq)
-        qm = tq - rh @ pm
-        for k, i in enumerate(pos):
-            aa[i + count], bb[i + count] = am[..., k * m:(k + 1) * m], bm[..., k * m:(k + 1) * m]
-            pp[i + count], qq[i + count] = pm[..., k * m:(k + 1) * m], qm[..., k * m:(k + 1) * m]
-    y0, z0h = seg.y0, seg.y0.inverse().mh()
-    idx = sorted(aa)
-    e_pl = [aa[i] + bb[i] for i in idx]
-    h_pl = [y0.left(aa[i] - bb[i]) for i in idx]
-    a_pl = [0.5 * (pp[i] + qq[i]) for i in idx]
-    b_pl = [0.5 * z0h.left(pp[i] - qq[i]) for i in idx]
-    return e_pl, h_pl, a_pl, b_pl
 
 
 def adjoint_gradient(state, g_out, g_top, e_all, einv_all, cfg):
@@ -573,7 +538,7 @@ def adjoint_gradient(state, g_out, g_top, e_all, einv_all, cfg):
             q_b = x + _mulh(seg.r, _mulh(seg.xb, _mulh(seg.rho, x)))        # (I - rho R)^-1 = I + rho (I - R rho)^-1 R
             p_b = chat - _mulh(seg.rho, q_b)
             if seg.ops is not None:
-                _layer_gradient(seg, *_block_planes(seg, a_t, b_t, a_b, b_b, p_t, q_t, p_b, q_b), g_e, g_einv, cfg)
+                _layer_gradient(seg, *blocks.planes(seg.tree, y0, a_t, b_t, a_b, b_b, p_t, q_t, p_b, q_b), g_e, g_einv, cfg)
             a = 0.5 * (p_b + q_b)
             b = 0.5 * y0.inverse().mh().left(p_b - q_b)
         else:
