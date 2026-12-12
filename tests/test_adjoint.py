@@ -5,7 +5,7 @@ import pytest
 import torch
 
 from conftest import rel, requires_cuda, tiny_density, tiny_stack
-from spectra_rcwa import DEFAULT, ColorRouterForward, Ray, shifted_disk_pupil
+from spectra_rcwa import DEFAULT, RCWAForward, Ray, shifted_disk_pupil
 from spectra_rcwa.adjoint import LayerOps
 from spectra_rcwa.multilayer import MultiLayerForward
 
@@ -14,7 +14,7 @@ TWO = torch.stack((tiny_density(grey=False).flip(0) * 0.7 + 0.15, tiny_density()
 RECURSION, BLOCK = DEFAULT.replace(block_from_steps=10 ** 6), DEFAULT.replace(block_from_steps=1)
 
 
-def _make(cfg, dtype, cls=ColorRouterForward, device="cpu", **kw):
+def _make(cfg, dtype, cls=RCWAForward, device="cpu", **kw):
     rays = shifted_disk_pupil(numerical_aperture=0.3, chief_ray_angle_deg=2.5, chief_ray_azimuth_deg=22.5, radial_order=1, azimuth_count=2)
     return cls(stack=tiny_stack(), rays=rays, wavelengths_nm=(450.0, 540.0, 640.0), device=device, dtype=dtype, config=cfg, **kw)
 
@@ -192,7 +192,7 @@ def test_mirror_copies(device, name, cfg, kw, rho):
     rho32 = rho.float().to(device)
 
     def tabs(r, ry):
-        cls = kw.get("cls", ColorRouterForward)
+        cls = kw.get("cls", RCWAForward)
         extra = {k: v for k, v in kw.items() if k != "cls"}
         return cls(stack=tiny_stack(), rays=ry, wavelengths_nm=(450.0, 540.0, 640.0), device=device, dtype=torch.complex64, config=cfg, **extra).response(r)
 

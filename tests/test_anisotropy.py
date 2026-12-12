@@ -8,7 +8,7 @@ import torch
 
 from aniso_reference import berreman, eig_field, rotated
 from conftest import rel, requires_cuda
-from spectra_rcwa import DEFAULT, ColorRouterForward, Ray, Stack, anisotropy
+from spectra_rcwa import DEFAULT, RCWAForward, Ray, Stack, anisotropy
 from spectra_rcwa import problem as P
 
 BIAXIAL = np.diag([2.0, 2.6, 3.3]).astype(complex)
@@ -23,8 +23,8 @@ TENSORS = {"in_plane": IN_PLANE, "full": FULL}
 def _slab_forward(eps, d, theta, phi, n_in=1.0, n_out=1.5):
     st = Stack(period_um=(0.4, 0.4), thickness_um=d, density_shape=(1, 1), fourier_orders=(0, 0), eps_design=eps, eps_fill=1.0,
                eps_in=n_in ** 2, eps_out=n_out ** 2, rayleigh_nudge=0.0)
-    return ColorRouterForward(stack=st, rays=[Ray(math.radians(theta), math.radians(phi), 1.0)], wavelengths_nm=[633.0],
-                              dtype=torch.complex128, device="cpu")
+    return RCWAForward(stack=st, rays=[Ray(math.radians(theta), math.radians(phi), 1.0)], wavelengths_nm=[633.0],
+                       dtype=torch.complex128, device="cpu")
 
 
 @pytest.mark.parametrize("name, eps", [("diagonal", BIAXIAL), ("in-plane", IN_PLANE), ("full", FULL), ("full, lossy", LOSSY)])
@@ -50,8 +50,8 @@ def test_two_slabs_against_berreman():
 def _forward(eps, fill=1.0, orders=(3, 3), shape=(32, 30), cfg=DEFAULT, dtype=torch.complex128, device="cpu", wavelengths=(600.0, 450.0), nudge=1e-4):
     st = Stack(period_um=(0.5, 0.45), thickness_um=0.3, density_shape=shape, fourier_orders=orders, eps_design=eps, eps_fill=fill,
                eps_in=1.0, eps_out=1.5 ** 2, rayleigh_nudge=nudge)
-    return ColorRouterForward(stack=st, rays=[Ray(math.radians(15.0), math.radians(20.0), 1.0)], wavelengths_nm=list(wavelengths), dtype=dtype,
-                              device=device, config=cfg)
+    return RCWAForward(stack=st, rays=[Ray(math.radians(15.0), math.radians(20.0), 1.0)], wavelengths_nm=list(wavelengths), dtype=dtype,
+                       device=device, config=cfg)
 
 
 def _density(shape):
@@ -207,8 +207,8 @@ def test_li_rule_converges_faster(kind):
 
     def eff(m, rule):
         st = Stack(period_um=(0.8, 1.0), thickness_um=0.5, density_shape=(h, 1), fourier_orders=(m, 0), eps_design=eps, eps_fill=1.0, eps_in=1.0, eps_out=2.25)
-        fwd = ColorRouterForward(stack=st, rays=[Ray(math.radians(25.0), math.radians(30.0), 1.0)], wavelengths_nm=[700.0], dtype=torch.complex128,
-                                 device="cpu", config=DEFAULT.replace(factorization=rule))
+        fwd = RCWAForward(stack=st, rays=[Ray(math.radians(25.0), math.radians(30.0), 1.0)], wavelengths_nm=[700.0], dtype=torch.complex128,
+                          device="cpu", config=DEFAULT.replace(factorization=rule))
         with torch.no_grad():
             t, r = fwd.efficiencies([(rho, 0.5)])
         return torch.cat((t[0, m - 2:m + 3], r[0, m - 2:m + 3])).numpy()

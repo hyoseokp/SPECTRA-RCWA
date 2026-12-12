@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from spectra_rcwa import REFERENCE_C128, ColorRouterForward, Stack, shifted_disk_pupil
+from spectra_rcwa import REFERENCE_C128, RCWAForward, Stack, shifted_disk_pupil
 
 
 def tiny_density(shape=(16, 16), grey=True):
@@ -20,8 +20,8 @@ def tiny_stack(eps_in=1.0, orders=(2, 2)):
 def tiny_forward(dtype=torch.complex128, config=REFERENCE_C128, eps_in=1.0, device="cpu", orders=(2, 2)):
     rays = shifted_disk_pupil(numerical_aperture=0.3, chief_ray_angle_deg=2.5, chief_ray_azimuth_deg=22.5,
                               radial_order=1, azimuth_count=2)
-    return ColorRouterForward(stack=tiny_stack(eps_in, orders), rays=rays, wavelengths_nm=(450.0, 540.0, 640.0),
-                              device=device, dtype=dtype, config=config)
+    return RCWAForward(stack=tiny_stack(eps_in, orders), rays=rays, wavelengths_nm=(450.0, 540.0, 640.0),
+                       device=device, dtype=dtype, config=config)
 
 
 def layer_inputs(fwd, density):

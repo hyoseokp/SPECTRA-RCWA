@@ -18,7 +18,7 @@ import torch
 
 from . import anisotropy, lapack
 from .config import DEFAULT
-from .forward import ColorRouterForward, Ray, Stack
+from .forward import RCWAForward, Ray, Stack
 from .geometry import reciprocal, truncated_orders
 from .normals import in_plane
 
@@ -533,8 +533,8 @@ def _forward(problem, eps_design=None, eps_fill=None, orders=None):
                   lattice_angle_deg=_angle(problem), truncation=problem.get("truncation", "auto"))
     incid = problem.get("incidence") or [dict(theta_deg=0.0, phi_deg=0.0)]
     rays = tuple(Ray(math.radians(float(i.get("theta_deg", 0.0))), math.radians(float(i.get("phi_deg", 0.0))), 1.0, n_in) for i in incid)
-    return ColorRouterForward(stack=stack, rays=rays, wavelengths_nm=_wavelengths_nm(problem),
-                              device=device, dtype=dtype, config=DEFAULT.replace(factorization=problem.get("factorization", "auto")))
+    return RCWAForward(stack=stack, rays=rays, wavelengths_nm=_wavelengths_nm(problem),
+                       device=device, dtype=dtype, config=DEFAULT.replace(factorization=problem.get("factorization", "auto")))
 
 
 def _uniform(layer) -> bool:

@@ -1,4 +1,4 @@
-"""Use beyond the colour router: diffraction efficiencies, a rectangular cell with unequal orders, a layer index above the largest
+"""Diffraction efficiencies, a rectangular cell with unequal orders, a layer index above the largest
 transverse wave vector, the checks on the arguments, chunks and several stacks, and the energy guard."""
 import dataclasses
 import math
@@ -12,7 +12,7 @@ import torch
 
 import spectra_rcwa.forward as F
 from conftest import rel, tiny_density, tiny_stack
-from spectra_rcwa import DEFAULT, REFERENCE_C128, ColorRouterForward, Ray, SolverConfig, Stack, shifted_disk_pupil
+from spectra_rcwa import DEFAULT, REFERENCE_C128, RCWAForward, Ray, SolverConfig, Stack, shifted_disk_pupil
 from spectra_rcwa import lapack
 from spectra_rcwa.multilayer import MultiLayerForward
 
@@ -20,7 +20,7 @@ RAYS = shifted_disk_pupil(numerical_aperture=0.3, chief_ray_angle_deg=2.5, chief
 WL = (450.0, 540.0, 640.0)
 
 
-def _make(stack, cfg=DEFAULT, dtype=torch.complex128, cls=ColorRouterForward, rays=RAYS, wl=WL, **kw):
+def _make(stack, cfg=DEFAULT, dtype=torch.complex128, cls=RCWAForward, rays=RAYS, wl=WL, **kw):
     return cls(stack=stack, rays=rays, wavelengths_nm=wl, device="cpu", dtype=dtype, config=cfg, **kw)
 
 

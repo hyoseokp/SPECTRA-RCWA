@@ -12,6 +12,7 @@ SPECTRA-RCWA computes the power in every transmitted and reflected diffraction o
 
 ## Tools
 
+- In Python, `RCWAForward` is the general forward model for periodic stacks. Use `efficiencies` for power per order, `amplitudes` for complex amplitudes, `stack_field` for the tangential electric field and `response` for detector quadrant powers.
 - Command line: `spectra-rcwa info`, `spectra-rcwa example lamellar_grating`, `spectra-rcwa check FILE`, `spectra-rcwa solve FILE`
 - MCP server: `spectra-rcwa mcp` (`pip install "spectra-rcwa[mcp]"`), tools `environment`, `example_problem`, `problem_schema`, `validate_problem`, `solve_efficiencies`, `efficiency_gradient`, `convergence_in_orders`
 - Claude Code plugin: `/plugin marketplace add hyoseokp/spectra-rcwa`, then `/plugin install spectra-rcwa@spectra-rcwa`

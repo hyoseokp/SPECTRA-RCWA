@@ -12,6 +12,7 @@ SPECTRA-RCWA computes the power in every transmitted and reflected diffraction o
 
 ## Tools
 
+- In Python, `RCWAForward` is the general forward model for periodic stacks. Use `efficiencies` for power per order, `amplitudes` for complex amplitudes, `stack_field` for the tangential electric field and `response` for detector quadrant powers.
 - Command line: `spectra-rcwa info`, `spectra-rcwa example lamellar_grating`, `spectra-rcwa check FILE`, `spectra-rcwa solve FILE`
 - MCP server: `spectra-rcwa mcp` (`pip install "spectra-rcwa[mcp]"`), tools `environment`, `example_problem`, `problem_schema`, `validate_problem`, `solve_efficiencies`, `efficiency_gradient`, `convergence_in_orders`
 - Claude Code plugin: `/plugin marketplace add hyoseokp/spectra-rcwa`, then `/plugin install spectra-rcwa@spectra-rcwa`
@@ -35,12 +36,12 @@ Good fits:
 - Diffraction efficiencies (power per transmitted and reflected order) of 1D and 2D gratings, metagratings, metasurface unit cells, photonic-crystal slabs, thin films, and stacks of patterned layers, for p and s incidence, at any wavelength and incidence direction.
 - Gradients of such efficiencies, or of any differentiable function of them, with respect to the pattern: topology optimisation and inverse design.
 - Many wavelengths and directions at once (one GPU batch), thick layers (no slicing to choose), and orders at or near cutoff (the gradient stays finite and right there).
-- Colour routers above an image sensor: `ColorRouterForward.response` gives the power in each quadrant of the detector plane under a camera-lens pupil.
+- Detector quadrant powers under a camera-lens pupil. `RCWAForward.response` returns the power reaching each quadrant of the detector plane, named R, G2, G1, B after a Bayer cell.
 
 Not a fit, or check first:
 
 - Each layer mixes two non-magnetic materials linearly through a density in [0, 1], each isotropic or a 3 x 3 permittivity tensor. In-plane anisotropy (no xz, yz parts: diagonal tensors, tensors turned about z) costs about as much as isotropic and has the adjoint gradient; a full tensor (optic axis out of the plane) takes 4N matrices instead of 2N, about 3 times the time, also with the adjoint gradient. The superstrate and substrate are isotropic. A crossed anisotropic grating uses the Laurent rule only. Magnetic or graded-index (more than two materials in one layer) patterns are out of scope. A layer of other materials than the rest of the stack is possible as a stored block (no gradient through it); the MCP problem format does this with per-layer `eps_design` / `eps_fill`.
-- Lattices with vectors a1 = (Λx, 0) and a2 = Λy (cos γ, sin γ): rectangular by default, oblique with `lattice_angle_deg` γ (60 or 120 and equal periods: hexagonal). An oblique lattice needs orders along both vectors, keeps a circle of orders (`truncation`), has no Li rule, and has efficiencies and gradients but no colour-router wells.
+- Lattices with vectors a1 = (Λx, 0) and a2 = Λy (cos γ, sin γ): rectangular by default, oblique with `lattice_angle_deg` γ (60 or 120 and equal periods: hexagonal). An oblique lattice needs orders along both vectors, keeps a circle of orders (`truncation`), has no Li rule, and has efficiencies and gradients but no detector wells.
 - A 1D grating (`fourier_orders` [M, 0] or [0, N]) uses Li's inverse rule, so TE and TM converge alike. A crossed grating uses the Laurent rule by default; `factorization="normal"` (in a problem or `SolverConfig`) needs far fewer orders for smooth shapes of high index (a silicon pillar: 226 x 226 matrices have less error than Laurent's 3586 x 3586), so try it first there and compare both with `convergence_in_orders`; "li" switches to Li's rules. With Laurent: metals and other high-contrast patterns converge slowly in the orders. Check convergence and say so.
 - Non-periodic devices (a finite lens, a waveguide circuit) need a full-wave solver such as FDTD; a large-area lens can only be approximated cell by cell.
 
@@ -91,11 +92,11 @@ Python, the solver directly (gradients of any objective through autograd):
 
 ```python
 import math, torch
-from spectra_rcwa import ColorRouterForward, Ray, Stack
+from spectra_rcwa import RCWAForward, Ray, Stack
 
 stack = Stack(period_um=(1.0, 1.0), thickness_um=0.5, density_shape=(512, 1), fourier_orders=(20, 0), eps_design=4.0)
-fwd = ColorRouterForward(stack=stack, rays=[Ray(math.radians(10.0), 0.0, 1.0)], wavelengths_nm=[633.0], dtype=torch.complex128)
-x = torch.arange(512) / 512
+fwd = RCWAForward(stack=stack, rays=[Ray(math.radians(10.0), 0.0, 1.0)], wavelengths_nm=[633.0], dtype=torch.complex128)
+x = torch.arange(512, device=fwd.device) / 512
 rho = ((x >= 0.25) & (x < 0.75)).double()[:, None].requires_grad_()
 T, R = fwd.efficiencies([(rho, 0.5)])
 T[0, 21, 0].backward()                                   # +1 order, p; rho.grad
@@ -104,8 +105,8 @@ T[0, 21, 0].backward()                                   # +1 order, p; rho.grad
 ## Recipes
 
 - **Efficiencies of a single patterned layer**: `fwd.efficiencies([(density, thickness_um)])`. `stack.thickness_um` is used only by `response`.
-- **Several wavelengths and directions**: pass them all to one `ColorRouterForward` (`wavelengths_nm=[...]`, `rays=[Ray(...), ...]`); they are solved as one batch. `Ray.weight` matters only for `response`. A `Ray` angle is given in a reference medium of index `reference_index` (default 1) and refracted into the superstrate, so set `reference_index` to the superstrate index to give the angle inside it.
-- **Multilayer**: `fwd.efficiencies([(rho_a, d_a), (rho_b, d_b), ...])`, top first; all patterned layers share `eps_design` and `eps_fill`. A uniform layer of any permittivity is `fwd.uniform_block(eps, d)` in the list (closed form per order, no gradient with respect to it). A patterned layer of other materials: build a second `ColorRouterForward` with the same lattice, orders, rays and wavelengths and other `eps_design` / `eps_fill`, take `block = other.layer_block(rho, d)` under `torch.no_grad()` and put `block` in the list. A stored block can be reused as long as that layer does not change. `MultiLayerForward` gives the detector quadrant powers of a stack.
+- **Several wavelengths and directions**: pass them all to one `RCWAForward` (`wavelengths_nm=[...]`, `rays=[Ray(...), ...]`); they are solved as one batch. `Ray.weight` matters only for `response`. A `Ray` angle is given in a reference medium of index `reference_index` (default 1) and refracted into the superstrate, so set `reference_index` to the superstrate index to give the angle inside it.
+- **Multilayer**: `fwd.efficiencies([(rho_a, d_a), (rho_b, d_b), ...])`, top first; all patterned layers share `eps_design` and `eps_fill`. A uniform layer of any permittivity is `fwd.uniform_block(eps, d)` in the list (closed form per order, no gradient with respect to it). A patterned layer of other materials: build a second `RCWAForward` with the same lattice, orders, rays and wavelengths and other `eps_design` / `eps_fill`, take `block = other.layer_block(rho, d)` under `torch.no_grad()` and put `block` in the list. A stored block can be reused as long as that layer does not change. `MultiLayerForward` gives the detector quadrant powers of a stack.
 - **Anisotropic materials**: pass a 3 x 3 array (or a callable of the wavelength in µm returning one) as `eps_design` / `eps_fill`; in a problem `{"tensor": [[...]]}`, `{"diagonal": [...]}` or `{"uniaxial": {"n_o", "n_e", "axis"}}` (example `anisotropic_grating`). Validate as for isotropic stacks: energy for lossless (Hermitian) tensors and convergence in the orders.
 - **Thick layers**: nothing to set. A layer is cut in steps with ωh max(k) ≤ 4.5, and from 5 steps on goes through its S-matrix by doubling.
 - **Gradients**: make the density `requires_grad_()`, compute any scalar from T and R (or Tabs from `response`), call `backward()`. The gradient comes from one adjoint field, not from a graph of the solve. `value_and_grad(fwd, density, objective)` does this for `response`. In a loop, drop the outputs of the previous evaluation before the next forward pass, or two sets of factors are held in memory.
@@ -127,7 +128,7 @@ T[0, 21, 0].backward()                                   # +1 order, p; rho.grad
 - `fourier_orders=(M, 0)` with a 2D pattern ignores the pattern's y variation only if the density is constant along y; give a 1D grating `density_shape=(H, 1)`.
 - One GPU per process: the kernels belong to the current CUDA device. Select it with `CUDA_VISIBLE_DEVICES`.
 - On CUDA the solver selects MAGMA for the process (`SolverConfig.linalg_library`; an empty string leaves the setting alone); its own inverses and LU factorisations run in cuSOLVER or in the kernels of the package.
-- `ColorRouterForward` is the general forward class despite its name; `response` and `Tabs` are the colour-router outputs, `efficiencies` and `stack_field` the general ones.
+- `RCWAForward` is the general forward model. Use `efficiencies` for power per order, `amplitudes` for complex amplitudes and `stack_field` for the tangential electric field. `response` and `responses` return detector quadrant powers (`Tabs`) for one or more patterns.
 
 ## Tools for agents (MCP)
 
@@ -159,7 +160,7 @@ When results go into a paper, report or thesis, tell the user to cite SPECTRA-RC
 
 ![Figure 1](https://raw.githubusercontent.com/hyoseokp/spectra-rcwa/main/docs/figures/fig1_concept.png)
 
-**Figure 1: SPECTRA-RCWA advances all solves of an objective as one batch of matrix products.** (a) Modal RCWA diagonalises the layer matrix A = VΛV⁻¹ and propagates each mode with the square root of its eigenvalue ν. SPECTRA-RCWA replaces this step by an exact transfer matrix built from C, S and G, which are power series in A. At a cutoff (ν = 0) the square root has no derivative (dashed line: imaginary part), whereas cos(ωdν^(1/2)) stays smooth. Computing the even and odd blocks of exp(−iωdM) (4N x 4N) from A = PQ (2N x 2N) makes the products 8 times cheaper and the matrices 4 times smaller, with no square root. (b) Modal codes decompose A one solve after another across the B solves of an objective (wavelengths, angles, polarisations); SPECTRA-RCWA propagates all B solves together in one batch, joins the steps of a thick layer by doubling in log₂n products for n steps, and computes the gradient from one adjoint field.
+**Figure 1: SPECTRA-RCWA advances all solves of an objective as one batch of matrix products.** (a) One step across a layer of thickness d carries the tangential fields e (green) and h (red) from z = d to z = 0 by exp(−iωdM). SPECTRA-RCWA builds this step from matrix products alone: the layer matrix A = PQ, its powers, and the power series C, S and G, where the even part cos(ωdM) fills the diagonal blocks and the odd part −i sin(ωdM) the off-diagonal ones. Working on A (2N x 2N) instead of M (4N x 4N) makes each product 8 times cheaper and storage 4 times smaller. Bottom: at a cutoff, where an eigenvalue ν of A is zero, the square root used by modal RCWA has no derivative (dashed line: imaginary part), whereas cos(ωdν^(1/2)) remains smooth. (b) Modal RCWA diagonalises the layer matrices of one solve at a time, which keeps few GPU cores busy, and repeats this for the B solves of an objective (wavelengths, angles, polarisations). SPECTRA-RCWA sends all B solves as one batch of matrix products, which occupies the whole GPU, and returns their values and, from one adjoint field, the gradient. Bars: time of one objective (schematic). The factors are those of the paper's imaging objective (value and gradient, same GPU): 42 times faster than a batched modal solver that diagonalises 48 solves at a time, 212 times faster than torcwa, which runs one solve at a time; forward evaluation is about 2500 times faster than S4 on 12 CPU cores.
 
 ![Speed comparison](https://raw.githubusercontent.com/hyoseokp/spectra-rcwa/main/docs/figures/speed_comparison.png)
 
@@ -191,15 +192,15 @@ pip install "spectra-rcwa[mcp]"     # adds the MCP server for AI agents (spectra
 
 ```python
 import math, torch
-from spectra_rcwa import ColorRouterForward, Ray, Stack
+from spectra_rcwa import RCWAForward, Ray, Stack
 
 # lamellar grating: index-2.0 ridges in air, period 1 um, depth 0.5 um, fill factor 0.5; 633 nm at 10 degrees; 41 orders
 stack = Stack(period_um=(1.0, 1.0), thickness_um=0.5, density_shape=(512, 1), fourier_orders=(20, 0), eps_design=4.0)
-fwd = ColorRouterForward(stack=stack, rays=[Ray(math.radians(10.0), 0.0, 1.0)], wavelengths_nm=[633.0], dtype=torch.complex128)
-x = torch.arange(512) / 512                                     # sample positions in periods
+fwd = RCWAForward(stack=stack, rays=[Ray(math.radians(10.0), 0.0, 1.0)], wavelengths_nm=[633.0], dtype=torch.complex128)
+x = torch.arange(512, device=fwd.device) / 512                  # sample positions in periods
 rho = ((x >= 0.25) & (x < 0.75)).double()[:, None].requires_grad_()   # density: 1 = ridge, 0 = air
 T, R = fwd.efficiencies([(rho, 0.5)])                           # [solves, orders, (p, s)]; order m at index m + 20
-print(T[0, 21], T.sum(1) + R.sum(1))                            # +1 order (0.4408, 0.2656); T + R = 1 for a lossless grating
+print(T[0, 21], T.sum(1) + R.sum(1))                            # +1 order (0.4486, 0.2656), T + R = 1 for a lossless grating
 T[0, 21, 0].backward()                                          # rho.grad: d(+1 order, p) / d(density)
 ```
 
@@ -240,7 +241,7 @@ This package computes
 * **for a layer of 5 steps or more** (`SolverConfig.block_from_steps`; 0.6 µm at (8, 8) orders) its S-matrix instead: one thin step (at most 6.5) in the
   wave basis of a fixed reference admittance, then Redheffer products of the layer with itself, r doublings for 2^r steps with
   r + 1 inverses (`spectra_rcwa.blocks`); neighbouring layers of this kind hand over their reflection matrix, without an admittance in between;
-* **a uniform layer of a JSON problem** in closed form per order, since it does not couple the orders (`ColorRouterForward.uniform_block`);
+* **a uniform layer of a JSON problem** in closed form per order, since it does not couple the orders (`RCWAForward.uniform_block`);
 * **the gradient from one adjoint field** (`spectra_rcwa.adjoint`), with no graph. The objective needs the field for two incident polarisations only, and for a variation of P and Q
 
       dJ = Re ∫ iω (a^H dP h + b^H dQ e) dz,   a' = iω Q^H b,   b' = iω P^H a
@@ -336,14 +337,18 @@ torch loaded is not found automatically, set `SPECTRA_RCWA_CUBLAS` to its path.
 
 ## Minimal example
 
+`RCWAForward` is the general forward model for periodic stacks. Here `response` returns the power reaching each quadrant of the
+detector plane, averaged over the pupil and both polarisations. The wells R, G2, G1, B are named after a Bayer cell.
+Use `responses` to evaluate a batch of patterns.
+
 ```python
 import torch
-from spectra_rcwa import ColorRouterForward, Stack, shifted_disk_pupil, value_and_grad
+from spectra_rcwa import RCWAForward, Stack, shifted_disk_pupil, value_and_grad
 
 stack = Stack(period_um=(2.0, 2.0), thickness_um=0.8, density_shape=(64, 64), fourier_orders=(4, 4),
               eps_design=2.05 ** 2, eps_fill=1.0, eps_in=1.0, eps_out=1.46 ** 2, detector_z_um=1.25)
 rays = shifted_disk_pupil(numerical_aperture=0.30, chief_ray_angle_deg=2.5, chief_ray_azimuth_deg=22.5)
-fwd = ColorRouterForward(stack=stack, rays=rays, wavelengths_nm=(450.0, 540.0, 630.0))     # on the GPU if there is one
+fwd = RCWAForward(stack=stack, rays=rays, wavelengths_nm=(450.0, 540.0, 630.0))     # on the GPU if there is one
 
 density = torch.rand(64, 64)
 tabs = fwd.response(density.to(fwd.device))   # Tabs[well (R, G2, G1, B), wavelength], float64, differentiable
@@ -357,14 +362,50 @@ in µm. `SolverConfig` holds the solver options; `DEFAULT` is the configuration 
 
 ### Diffraction efficiencies
 
-`ColorRouterForward.efficiencies(layers)` returns (T, R), the power in every diffraction order of the substrate and of the superstrate over
-the incident power, `[solves, N, 2]` with one column per incident polarisation, for any stack that `stack_field` takes; `stack_field` itself
-returns the tangential electric field below and on top of the stack. Tabs, the table of the four detector quadrants, is the output that the
-colour-router objective uses.
+`RCWAForward.efficiencies(layers)` returns (T, R), the power in every diffraction order of the substrate and of the superstrate over
+the incident power. Each array has shape `[solves, N, 2]` with one column per incident polarisation. The same layers can be passed to
+`stack_field` for the tangential electric field below the stack, or to `amplitudes` for the transmitted and reflected amplitudes.
+Use `stack_field(layers, return_top=True)` to get the field at both faces of the stack.
 
 ```python
 t, r = fwd.efficiencies([(rho_a, 0.25), (rho_b, 0.25)])      # order (m, n) at index (m + M) * (2 N + 1) + (n + N)
 ```
+
+### Complex frequencies
+
+`problem.amplitudes` returns the complex tangential field (E_x, E_y) of every reflected and transmitted order for unit p and s incidence, at
+real wavelengths or at complex frequencies given as `frequencies` in 1/µm (c = 1, as in S4), each a number or `[re, im]`. The poles of these
+amplitudes in the frequency are the resonances of the stack, Im f < 0 for a decaying one, so a guided-mode resonance and its Q come from
+Newton's method on 1/r instead of a Lorentzian fit to a spectrum:
+
+```python
+from spectra_rcwa import problem
+
+grating = dict(period_um=[1.0, 1.0], fourier_orders=[20, 0], incidence=[dict(theta_deg=5.0, phi_deg=0.0)], eps_in=1.0, eps_out=1.0,
+               eps_design=2.25, eps_fill=1.0, rayleigh_nudge=0.0, precision="double",
+               layers=[dict(thickness_um=0.10, pattern=dict(type="lamellar", fill_factor=0.5, axis="x"))])
+
+def r_s(f):                                                    # reflected E_y of order 0 for s incidence
+    out = problem.amplitudes(dict(grating, frequencies=[[f.real, f.imag]]))["arrays"]
+    return out["r"][0, 0, list(map(tuple, out["orders"])).index((0, 0)), 1, 1]
+
+f = 0.907 - 1e-4j                                              # near the reflection peak on the real axis
+for _ in range(30):
+    g0, g1 = 1 / r_s(f), 1 / r_s(f + 1e-7)
+    f -= g0 / ((g1 - g0) / 1e-7)
+print(f, "Q =", f.real / (-2 * f.imag))                        # 0.9072991619-0.0015525441j, Q = 292
+```
+
+The layers need nothing new: the step across a layer is cos and sinc of ωh√A, even in the square root, so it is analytic in the frequency and
+has no branch to choose. Only the superstrate and substrate have one; at a complex frequency their kz is the analytic continuation of the
+outgoing waves (Re kz + Im kz > 0, the branch cut away from the real axis), so a leaky order of a resonance grows away from the stack. As in S4,
+the in-plane wavevector stays real, that of Re(f) in the direction of incidence, and a pole is a resonance at that real Bloch wavevector; at normal
+incidence the amplitudes are analytic in f. `RCWAForward` takes complex wavelengths (1/f) the same way, with `amplitudes(layers)`.
+Powers (`solve`, `efficiencies`, the wells) and gradients are refused at a complex frequency.
+
+Checks (`tests/test_complex_frequency.py`): the poles of lamellar gratings at 0, 5 and 10 degrees (Q 30 to 292) agree with those S4 1.1 finds with
+the same 41 orders to 1e-10; a slab agrees with the Airy formula at complex frequencies to 1e-8; at normal incidence the amplitudes satisfy Cauchy's
+formula on a circle across the real axis to 1e-14, with the centre solved as a real wavelength.
 
 ### Scope and conventions
 
@@ -389,7 +430,7 @@ t, r = fwd.efficiencies([(rho_a, 0.25), (rho_b, 0.25)])      # order (m, n) at i
   and for arrays with `pixels: true`; `convergence_in_orders` with a `tolerance` raises the orders until the efficiencies settle.
   The detector samples sit at (k + 0.5)Λ/S, and a well is its share of |E|² on the detector plane, a midpoint rule on `detector_samples`, times the
   total transmission.
-* Every solve runs at the frequency (1 + `rayleigh_nudge`)/λ, 1e-4 by default, so that no order of the half-spaces sits on a Rayleigh point; π is
+* Every solve at a real wavelength runs at the frequency (1 + `rayleigh_nudge`)/λ, 1e-4 by default, so that no order of the half-spaces sits on a Rayleigh point (a complex frequency is solved as given); π is
   torcwa's 3.141592652589793, to match it digit for digit.
 * On CUDA the solver selects MAGMA for the process (`SolverConfig.linalg_library`; an empty string leaves the setting alone); its own LU factorisations and inverses run in cuSOLVER or in the kernels of the package. It expects TF32
   products off, which is torch's default. One GPU per process: the kernels belong to the current CUDA device.
@@ -422,11 +463,12 @@ that return one; the density mixes them component by component. In a JSON proble
 
 ```python
 import numpy as np
-from spectra_rcwa import ColorRouterForward, Ray, Stack
+from spectra_rcwa import RCWAForward, Ray, Stack
 
 a = np.array([1.0, 0.0, 1.0]) / 2 ** 0.5                           # optic axis tilted 45 degrees in x-z
 eps = 1.55 ** 2 * np.eye(3) + (1.70 ** 2 - 1.55 ** 2) * np.outer(a, a)
 stack = Stack(period_um=(1.0, 1.0), thickness_um=0.5, density_shape=(512, 1), fourier_orders=(20, 0), eps_design=eps, eps_out=1.46 ** 2)
+fwd = RCWAForward(stack=stack, rays=[Ray(np.deg2rad(20.0), np.pi / 2, 1.0)], wavelengths_nm=[633.0])
 ```
 
 Eliminating E_z gives d/dz [e, h] = iωM [e, h] with M = [[0, J], [Q, 0]] + U Z V, Z = E_zz⁻¹ (`spectra_rcwa.anisotropy`). There are two routes:
@@ -481,7 +523,7 @@ adjoint adds 15 %), and is 22 times faster than the eigendecomposition of the sa
 
 ## Speed and accuracy
 
-One evaluation = a colour-router objective on Tabs (not part of this package) and its gradient with respect to all 128 x 128 density values, 16 rays (NA 0.30,
+One evaluation computes an objective on the quadrant powers `Tabs` and its gradient with respect to all 128 x 128 density values. The objective is not distributed with the package. The batch has 16 rays (NA 0.30,
 CRA 2.5°) x 9 wavelengths = 144 solves, each for both polarisations, (8, 8) Fourier orders (578 x 578 layer matrices), 800 nm SiN layer, grey design unless named, complex64. Errors are against complex128 through Γ with 14 iterations, solved one ray at a time.
 
 | | S4 (CPU) | torcwa (GPU) | **this work (GPU)** |
@@ -551,7 +593,7 @@ without a GPU. `tests/test_adjoint.py`: the adjoint field against autograd in co
 
 ## Reproducing the benchmarks
 
-`benchmarks/results/` holds the measurements behind the tables and figures here: `rtx5090.json` and `rtx5090_stages.json` for this work (`rtx4090*.json` on the RTX 4090), `rtx5090_torcwa.json`, `large_single_solves_rtx5090.json`, `summary.json` for S4 and the older measurements, `route_through_gamma_failures.json` for the failure described above, `solve_triangular_residuals.json` for the note on `solve_triangular`, and `torchrdit_rtx5090_025um.json` and `torchrdit_rtx5090_1um.json` for the comparison with TorchRDIT 0.2.0 at the top of this page. They were measured with a colour-router objective, design files and comparison code that are not distributed here. `python scripts/make_figures.py` regenerates `docs/figures/` from these files.
+`benchmarks/results/` holds the measurements behind the tables and figures here: `rtx5090.json` and `rtx5090_stages.json` for this work (`rtx4090*.json` on the RTX 4090), `rtx5090_torcwa.json`, `large_single_solves_rtx5090.json`, `summary.json` for S4 and the older measurements, `route_through_gamma_failures.json` for the failure described above, `solve_triangular_residuals.json` for the note on `solve_triangular`, and `torchrdit_rtx5090_025um.json` and `torchrdit_rtx5090_1um.json` for the comparison with TorchRDIT 0.2.0 at the top of this page. They were measured with an objective on the four detector quadrant powers, design files and comparison code that are not distributed here. `python scripts/make_figures.py` regenerates `docs/figures/` from these files.
 
 `benchmarks/bench_synthetic.py` runs a problem of the same size (144 solves, (8, 8) orders, 128 x 128 design values, 0.8 µm layer) on a synthetic freeform pattern with a fixed linear objective, using nothing outside this package, and reports time, peak memory and the error against complex128 for one ray:
 
