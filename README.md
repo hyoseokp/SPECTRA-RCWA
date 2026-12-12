@@ -218,6 +218,42 @@ colour-router objective uses.
 t, r = fwd.efficiencies([(rho_a, 0.25), (rho_b, 0.25)])      # order (m, n) at index (m + M) * (2 N + 1) + (n + N)
 ```
 
+### Complex frequencies
+
+`problem.amplitudes` returns the complex tangential field (E_x, E_y) of every reflected and transmitted order for unit p and s incidence, at
+real wavelengths or at complex frequencies given as `frequencies` in 1/µm (c = 1, as in S4), each a number or `[re, im]`. The poles of these
+amplitudes in the frequency are the resonances of the stack, Im f < 0 for a decaying one, so a guided-mode resonance and its Q come from
+Newton's method on 1/r instead of a Lorentzian fit to a spectrum:
+
+```python
+from spectra_rcwa import problem
+
+grating = dict(period_um=[1.0, 1.0], fourier_orders=[20, 0], incidence=[dict(theta_deg=5.0, phi_deg=0.0)], eps_in=1.0, eps_out=1.0,
+               eps_design=2.25, eps_fill=1.0, rayleigh_nudge=0.0, precision="double",
+               layers=[dict(thickness_um=0.10, pattern=dict(type="lamellar", fill_factor=0.5, axis="x"))])
+
+def r_s(f):                                                    # reflected E_y of order 0 for s incidence
+    out = problem.amplitudes(dict(grating, frequencies=[[f.real, f.imag]]))["arrays"]
+    return out["r"][0, 0, list(map(tuple, out["orders"])).index((0, 0)), 1, 1]
+
+f = 0.907 - 1e-4j                                              # near the reflection peak on the real axis
+for _ in range(30):
+    g0, g1 = 1 / r_s(f), 1 / r_s(f + 1e-7)
+    f -= g0 / ((g1 - g0) / 1e-7)
+print(f, "Q =", f.real / (-2 * f.imag))                        # 0.9072991619-0.0015525441j, Q = 292
+```
+
+The layers need nothing new: the step across a layer is cos and sinc of ωh√A, even in the square root, so it is analytic in the frequency and
+has no branch to choose. Only the superstrate and substrate have one; at a complex frequency their kz is the analytic continuation of the
+outgoing waves (Re kz + Im kz > 0, the branch cut away from the real axis), so a leaky order of a resonance grows away from the stack. As in S4,
+the in-plane wavevector stays real, that of Re(f) in the direction of incidence, and a pole is a resonance at that real Bloch wavevector; at normal
+incidence the amplitudes are analytic in f. `ColorRouterForward` takes complex wavelengths (1/f) the same way, with `amplitudes(layers)`.
+Powers (`solve`, `efficiencies`, the wells) and gradients are refused at a complex frequency.
+
+Checks (`tests/test_complex_frequency.py`): the poles of lamellar gratings at 0, 5 and 10 degrees (Q 30 to 292) agree with those S4 1.1 finds with
+the same 41 orders to 1e-10; a slab agrees with the Airy formula at complex frequencies to 1e-8; at normal incidence the amplitudes satisfy Cauchy's
+formula on a circle across the real axis to 1e-14, with the centre solved as a real wavelength.
+
 ### Scope and conventions
 
 * Rectangular lattices with periods along x and y, and oblique ones: `lattice_angle_deg` is the angle between a1 = (Λx, 0) and a2 (60 or 120 with
@@ -241,7 +277,7 @@ t, r = fwd.efficiencies([(rho_a, 0.25), (rho_b, 0.25)])      # order (m, n) at i
   and for arrays with `pixels: true`; `convergence_in_orders` with a `tolerance` raises the orders until the efficiencies settle.
   The detector samples sit at (k + 0.5)Λ/S, and a well is its share of |E|² on the detector plane, a midpoint rule on `detector_samples`, times the
   total transmission.
-* Every solve runs at the frequency (1 + `rayleigh_nudge`)/λ, 1e-4 by default, so that no order of the half-spaces sits on a Rayleigh point; π is
+* Every solve at a real wavelength runs at the frequency (1 + `rayleigh_nudge`)/λ, 1e-4 by default, so that no order of the half-spaces sits on a Rayleigh point (a complex frequency is solved as given); π is
   torcwa's 3.141592652589793, to match it digit for digit.
 * On CUDA the solver selects MAGMA for the process (`SolverConfig.linalg_library`; an empty string leaves the setting alone); its own LU factorisations and inverses run in cuSOLVER or in the kernels of the package. It expects TF32
   products off, which is torch's default. One GPU per process: the kernels belong to the current CUDA device.

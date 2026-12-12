@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.1 (2026-12-13)
 
 Added
 * Complex frequencies. `problem.amplitudes` returns the complex tangential field of every reflected and transmitted order for unit p and s
@@ -12,8 +12,6 @@ Added
   finds the poles S4 finds to 1e-10; a slab matches the Airy formula to 1e-8, and at normal incidence the amplitudes satisfy Cauchy's
   formula across the real axis to 1e-14. Powers (`solve`, `efficiencies`, the wells) and gradients are refused at a complex frequency.
   Real-frequency results are unchanged bit for bit.
-
-## 1.7.1 (2026-12-11)
 
 Changed
 * Full-tensor (4N) layers get their gradient from one adjoint field instead of autograd: the adjoint of each S-matrix across the stack, the fields on
