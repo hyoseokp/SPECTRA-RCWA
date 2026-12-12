@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from conftest import tiny_stack
-from spectra_rcwa import AUTOGRAD_ROUTE, DEFAULT, ColorRouterForward, Ray, Stack
+from spectra_rcwa import AUTOGRAD_ROUTE, DEFAULT, RCWAForward, Ray, Stack
 from spectra_rcwa import problem as P
 from spectra_rcwa.normals import normal_tensor
 from spectra_rcwa.geometry import reciprocal
@@ -24,7 +24,7 @@ def blob(n=33):
 
 def make(stack, config=NORMAL, **kw):
     kw = dict(device="cpu", dtype=torch.complex128) | kw
-    return ColorRouterForward(stack=stack, rays=(Ray(0.2, 0.4, 0.6), Ray(0.0, 0.0, 0.4)), wavelengths_nm=(500.0, 600.0), config=config, **kw)
+    return RCWAForward(stack=stack, rays=(Ray(0.2, 0.4, 0.6), Ray(0.0, 0.0, 0.4)), wavelengths_nm=(500.0, 600.0), config=config, **kw)
 
 
 def objective(fwd, r):

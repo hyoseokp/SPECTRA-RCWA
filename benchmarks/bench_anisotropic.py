@@ -22,7 +22,7 @@ import numpy as np
 import torch
 
 import spectra_rcwa
-from spectra_rcwa import ColorRouterForward, Ray, Stack
+from spectra_rcwa import RCWAForward, Ray, Stack
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from aniso_reference import eig_field, rotated  # noqa: E402
@@ -43,7 +43,7 @@ def forward(eps, orders, dtype, device):
     st = Stack(period_um=(0.6, 0.6), thickness_um=0.5, density_shape=(64, 64), fourier_orders=(orders, orders), eps_design=eps, eps_fill=1.0,
                eps_in=1.0, eps_out=1.46 ** 2)
     rays = [Ray(math.radians(t), math.radians(p), 1.0) for t, p in ((0.0, 0.0), (10.0, 30.0), (20.0, 75.0))]
-    return ColorRouterForward(stack=st, rays=rays, wavelengths_nm=[450.0, 550.0, 650.0], dtype=dtype, device=device)
+    return RCWAForward(stack=st, rays=rays, wavelengths_nm=[450.0, 550.0, 650.0], dtype=dtype, device=device)
 
 
 def objective(t, r):

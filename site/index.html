@@ -157,13 +157,14 @@ pip install "spectra-rcwa[mcp]"       # the MCP server for agents</code></pre>
 
 <section id="example">
   <h2>Minimal example</h2>
+  <p><code>RCWAForward</code> is the general forward model for periodic stacks. Here <code>response</code> returns the power reaching each quadrant of the detector plane, averaged over the pupil and both polarisations. The wells R, G2, G1, B are named after a Bayer cell. Use <code>responses</code> to evaluate a batch of patterns.</p>
 <pre><code>import torch
-from spectra_rcwa import ColorRouterForward, Stack, shifted_disk_pupil, value_and_grad
+from spectra_rcwa import RCWAForward, Stack, shifted_disk_pupil, value_and_grad
 
 stack = Stack(period_um=(2.0, 2.0), thickness_um=0.8, density_shape=(64, 64), fourier_orders=(4, 4),
               eps_design=2.05 ** 2, eps_fill=1.0, eps_in=1.0, eps_out=1.46 ** 2, detector_z_um=1.25)
 rays = shifted_disk_pupil(numerical_aperture=0.30, chief_ray_angle_deg=2.5, chief_ray_azimuth_deg=22.5)
-fwd = ColorRouterForward(stack=stack, rays=rays, wavelengths_nm=(450.0, 540.0, 630.0))     # on the GPU if there is one
+fwd = RCWAForward(stack=stack, rays=rays, wavelengths_nm=(450.0, 540.0, 630.0))     # on the GPU if there is one
 
 density = torch.rand(64, 64)
 tabs = fwd.response(density.to(fwd.device))   # Tabs[well (R, G2, G1, B), wavelength], float64, differentiable

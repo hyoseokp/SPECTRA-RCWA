@@ -22,7 +22,7 @@ import numpy as np
 import torch
 
 import spectra_rcwa
-from spectra_rcwa import DEFAULT, REFERENCE_C128, ColorRouterForward, Stack, shifted_disk_pupil, value_and_grad
+from spectra_rcwa import DEFAULT, REFERENCE_C128, RCWAForward, Stack, shifted_disk_pupil, value_and_grad
 
 
 def freeform(n: int, seed: int = 0) -> torch.Tensor:
@@ -56,7 +56,7 @@ def main():
     def objective(tabs):
         return (tabs * weights).sum()
 
-    fwd = ColorRouterForward(stack=stack, rays=rays, wavelengths_nm=wavelengths, device=device, dtype=torch.complex64, config=DEFAULT)
+    fwd = RCWAForward(stack=stack, rays=rays, wavelengths_nm=wavelengths, device=device, dtype=torch.complex64, config=DEFAULT)
 
     def sync():
         if device == "cuda":
@@ -81,8 +81,8 @@ def main():
     peak = torch.cuda.max_memory_allocated() / 2 ** 30 if device == "cuda" else None
 
     one = dict(stack=stack, rays=rays[:1], wavelengths_nm=wavelengths)
-    fast = ColorRouterForward(**one, device=device, dtype=torch.complex64, config=DEFAULT)
-    ref = ColorRouterForward(**one, device="cpu", dtype=torch.complex128, config=REFERENCE_C128)
+    fast = RCWAForward(**one, device=device, dtype=torch.complex64, config=DEFAULT)
+    ref = RCWAForward(**one, device="cpu", dtype=torch.complex128, config=REFERENCE_C128)
     t_fast, _, g_fast = value_and_grad(fast, rho, objective)
     t_ref, _, g_ref = value_and_grad(ref, rho, objective)
     t_fast, g_fast = t_fast.double().cpu(), g_fast.double().cpu()

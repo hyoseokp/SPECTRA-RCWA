@@ -1,5 +1,5 @@
 """Boundary conditions of one patterned layer between two homogeneous half-spaces, through Gamma and E (not the default
-route; see :meth:`spectra_rcwa.forward.ColorRouterForward._through_layers`).
+route; see :meth:`spectra_rcwa.forward.RCWAForward._through_layers`).
 
 Inside the layer the transverse fields are E(z) = exp(iwGz) u + exp(iwG(d - z)) v and H = Y_L(...), with
 P Y_L = Gamma (Gamma = (PQ)^(1/2), E = exp(iwd Gamma)).  Matching E and H at the top (incident field J, input

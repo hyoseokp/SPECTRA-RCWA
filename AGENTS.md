@@ -9,12 +9,12 @@ Good fits:
 - Diffraction efficiencies (power per transmitted and reflected order) of 1D and 2D gratings, metagratings, metasurface unit cells, photonic-crystal slabs, thin films, and stacks of patterned layers, for p and s incidence, at any wavelength and incidence direction.
 - Gradients of such efficiencies, or of any differentiable function of them, with respect to the pattern: topology optimisation and inverse design.
 - Many wavelengths and directions at once (one GPU batch), thick layers (no slicing to choose), and orders at or near cutoff (the gradient stays finite and right there).
-- Colour routers above an image sensor: `ColorRouterForward.response` gives the power in each quadrant of the detector plane under a camera-lens pupil.
+- Detector quadrant powers under a camera-lens pupil. `RCWAForward.response` returns the power reaching each quadrant of the detector plane, named R, G2, G1, B after a Bayer cell.
 
 Not a fit, or check first:
 
 - Each layer mixes two non-magnetic materials linearly through a density in [0, 1], each isotropic or a 3 x 3 permittivity tensor. In-plane anisotropy (no xz, yz parts: diagonal tensors, tensors turned about z) costs about as much as isotropic and has the adjoint gradient; a full tensor (optic axis out of the plane) takes 4N matrices instead of 2N, about 3 times the time, also with the adjoint gradient. The superstrate and substrate are isotropic. A crossed anisotropic grating uses the Laurent rule only. Magnetic or graded-index (more than two materials in one layer) patterns are out of scope. A layer of other materials than the rest of the stack is possible as a stored block (no gradient through it); the MCP problem format does this with per-layer `eps_design` / `eps_fill`.
-- Lattices with vectors a1 = (Λx, 0) and a2 = Λy (cos γ, sin γ): rectangular by default, oblique with `lattice_angle_deg` γ (60 or 120 and equal periods: hexagonal). An oblique lattice needs orders along both vectors, keeps a circle of orders (`truncation`), has no Li rule, and has efficiencies and gradients but no colour-router wells.
+- Lattices with vectors a1 = (Λx, 0) and a2 = Λy (cos γ, sin γ): rectangular by default, oblique with `lattice_angle_deg` γ (60 or 120 and equal periods: hexagonal). An oblique lattice needs orders along both vectors, keeps a circle of orders (`truncation`), has no Li rule, and has efficiencies and gradients but no detector wells.
 - A 1D grating (`fourier_orders` [M, 0] or [0, N]) uses Li's inverse rule, so TE and TM converge alike. A crossed grating uses the Laurent rule by default; `factorization="normal"` (in a problem or `SolverConfig`) needs far fewer orders for smooth shapes of high index (a silicon pillar: 226 x 226 matrices have less error than Laurent's 3586 x 3586), so try it first there and compare both with `convergence_in_orders`; "li" switches to Li's rules. With Laurent: metals and other high-contrast patterns converge slowly in the orders. Check convergence and say so.
 - Non-periodic devices (a finite lens, a waveguide circuit) need a full-wave solver such as FDTD; a large-area lens can only be approximated cell by cell.
 
@@ -65,11 +65,11 @@ Python, the solver directly (gradients of any objective through autograd):
 
 ```python
 import math, torch
-from spectra_rcwa import ColorRouterForward, Ray, Stack
+from spectra_rcwa import RCWAForward, Ray, Stack
 
 stack = Stack(period_um=(1.0, 1.0), thickness_um=0.5, density_shape=(512, 1), fourier_orders=(20, 0), eps_design=4.0)
-fwd = ColorRouterForward(stack=stack, rays=[Ray(math.radians(10.0), 0.0, 1.0)], wavelengths_nm=[633.0], dtype=torch.complex128)
-x = torch.arange(512) / 512
+fwd = RCWAForward(stack=stack, rays=[Ray(math.radians(10.0), 0.0, 1.0)], wavelengths_nm=[633.0], dtype=torch.complex128)
+x = torch.arange(512, device=fwd.device) / 512
 rho = ((x >= 0.25) & (x < 0.75)).double()[:, None].requires_grad_()
 T, R = fwd.efficiencies([(rho, 0.5)])
 T[0, 21, 0].backward()                                   # +1 order, p; rho.grad
@@ -78,8 +78,8 @@ T[0, 21, 0].backward()                                   # +1 order, p; rho.grad
 ## Recipes
 
 - **Efficiencies of a single patterned layer**: `fwd.efficiencies([(density, thickness_um)])`. `stack.thickness_um` is used only by `response`.
-- **Several wavelengths and directions**: pass them all to one `ColorRouterForward` (`wavelengths_nm=[...]`, `rays=[Ray(...), ...]`); they are solved as one batch. `Ray.weight` matters only for `response`. A `Ray` angle is given in a reference medium of index `reference_index` (default 1) and refracted into the superstrate, so set `reference_index` to the superstrate index to give the angle inside it.
-- **Multilayer**: `fwd.efficiencies([(rho_a, d_a), (rho_b, d_b), ...])`, top first; all patterned layers share `eps_design` and `eps_fill`. A uniform layer of any permittivity is `fwd.uniform_block(eps, d)` in the list (closed form per order, no gradient with respect to it). A patterned layer of other materials: build a second `ColorRouterForward` with the same lattice, orders, rays and wavelengths and other `eps_design` / `eps_fill`, take `block = other.layer_block(rho, d)` under `torch.no_grad()` and put `block` in the list. A stored block can be reused as long as that layer does not change. `MultiLayerForward` gives the detector quadrant powers of a stack.
+- **Several wavelengths and directions**: pass them all to one `RCWAForward` (`wavelengths_nm=[...]`, `rays=[Ray(...), ...]`); they are solved as one batch. `Ray.weight` matters only for `response`. A `Ray` angle is given in a reference medium of index `reference_index` (default 1) and refracted into the superstrate, so set `reference_index` to the superstrate index to give the angle inside it.
+- **Multilayer**: `fwd.efficiencies([(rho_a, d_a), (rho_b, d_b), ...])`, top first; all patterned layers share `eps_design` and `eps_fill`. A uniform layer of any permittivity is `fwd.uniform_block(eps, d)` in the list (closed form per order, no gradient with respect to it). A patterned layer of other materials: build a second `RCWAForward` with the same lattice, orders, rays and wavelengths and other `eps_design` / `eps_fill`, take `block = other.layer_block(rho, d)` under `torch.no_grad()` and put `block` in the list. A stored block can be reused as long as that layer does not change. `MultiLayerForward` gives the detector quadrant powers of a stack.
 - **Anisotropic materials**: pass a 3 x 3 array (or a callable of the wavelength in µm returning one) as `eps_design` / `eps_fill`; in a problem `{"tensor": [[...]]}`, `{"diagonal": [...]}` or `{"uniaxial": {"n_o", "n_e", "axis"}}` (example `anisotropic_grating`). Validate as for isotropic stacks: energy for lossless (Hermitian) tensors and convergence in the orders.
 - **Thick layers**: nothing to set. A layer is cut in steps with ωh max(k) ≤ 4.5, and from 5 steps on goes through its S-matrix by doubling.
 - **Gradients**: make the density `requires_grad_()`, compute any scalar from T and R (or Tabs from `response`), call `backward()`. The gradient comes from one adjoint field, not from a graph of the solve. `value_and_grad(fwd, density, objective)` does this for `response`. In a loop, drop the outputs of the previous evaluation before the next forward pass, or two sets of factors are held in memory.
@@ -101,7 +101,7 @@ T[0, 21, 0].backward()                                   # +1 order, p; rho.grad
 - `fourier_orders=(M, 0)` with a 2D pattern ignores the pattern's y variation only if the density is constant along y; give a 1D grating `density_shape=(H, 1)`.
 - One GPU per process: the kernels belong to the current CUDA device. Select it with `CUDA_VISIBLE_DEVICES`.
 - On CUDA the solver selects MAGMA for the process (`SolverConfig.linalg_library`; an empty string leaves the setting alone); its own inverses and LU factorisations run in cuSOLVER or in the kernels of the package.
-- `ColorRouterForward` is the general forward class despite its name; `response` and `Tabs` are the colour-router outputs, `efficiencies` and `stack_field` the general ones.
+- `RCWAForward` is the general forward model. Use `efficiencies` for power per order, `amplitudes` for complex amplitudes and `stack_field` for the tangential electric field. `response` and `responses` return detector quadrant powers (`Tabs`) for one or more patterns.
 
 ## Tools for agents (MCP)
 

@@ -13,7 +13,7 @@ import pytest
 import torch
 
 from conftest import tiny_density, tiny_stack
-from spectra_rcwa import DEFAULT, REFERENCE_C128, ColorRouterForward, Ray
+from spectra_rcwa import DEFAULT, REFERENCE_C128, RCWAForward, Ray
 from spectra_rcwa.multilayer import MultiLayerForward
 
 WL_P = 561.0226740980095                                             # P nearly singular (TM-like cutoff)
@@ -27,7 +27,7 @@ RAY = (Ray(math.radians(5.0), math.radians(22.5), 1.0),)
 REF = REFERENCE_C128.replace(boundary="direct")
 
 
-def _forward(wl, config=REF, dtype=torch.complex128, cls=ColorRouterForward, **kw):
+def _forward(wl, config=REF, dtype=torch.complex128, cls=RCWAForward, **kw):
     return cls(stack=tiny_stack(), rays=RAY, wavelengths_nm=(wl,), device="cpu", dtype=dtype, config=config, **kw)
 
 
@@ -112,7 +112,7 @@ def test_batch_with_one_solve_at_cutoff():
     for li, wl in enumerate((WL_P, WL_FAR)):
         vi, gi = _reference(wl, rho, w[:, li:li + 1])
         v0, g0 = v0 + vi, g0 + gi
-    mix = ColorRouterForward(stack=tiny_stack(), rays=RAY, wavelengths_nm=(WL_P, WL_FAR), device="cpu", dtype=torch.complex64, config=DEFAULT)
+    mix = RCWAForward(stack=tiny_stack(), rays=RAY, wavelengths_nm=(WL_P, WL_FAR), device="cpu", dtype=torch.complex64, config=DEFAULT)
     r = rho.float().detach().clone().requires_grad_(True)
     value = (mix.response(r) * w).sum()
     g1 = torch.autograd.grad(value, r)[0].to(torch.float64)

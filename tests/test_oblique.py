@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from conftest import tiny_forward, tiny_stack
-from spectra_rcwa import ColorRouterForward, Ray, Stack
+from spectra_rcwa import RCWAForward, Ray, Stack
 from spectra_rcwa import problem as P
 from spectra_rcwa.geometry import truncated_orders
 
@@ -117,7 +117,7 @@ def test_convergence_to_a_tolerance():
 
 def test_python_classes():
     stack = dataclasses.replace(tiny_stack(), lattice_angle_deg=60.0, density_shape=(16, 16))
-    fwd = ColorRouterForward(stack=stack, rays=(Ray(0.2, 0.3, 1.0),), wavelengths_nm=(540.0,), device="cpu", dtype=torch.complex128)
+    fwd = RCWAForward(stack=stack, rays=(Ray(0.2, 0.3, 1.0),), wavelengths_nm=(540.0,), device="cpu", dtype=torch.complex128)
     rho = torch.rand(16, 16, dtype=torch.float64, generator=torch.Generator().manual_seed(1))
     t, r = fwd.efficiencies([(rho, 0.4)])
     assert fwd.order_list == truncated_orders((2, 2), 60.0) and t.shape == (1, fwd.n_orders, 2)
@@ -128,8 +128,8 @@ def test_python_classes():
         with pytest.raises(ValueError):
             dataclasses.replace(stack, **bad)
     with pytest.raises(ValueError, match="factorization"):
-        ColorRouterForward(stack=stack, rays=(Ray(0.2, 0.3, 1.0),), wavelengths_nm=(540.0,), device="cpu", dtype=torch.complex128,
-                           config=tiny_forward().config.replace(factorization="li"))
+        RCWAForward(stack=stack, rays=(Ray(0.2, 0.3, 1.0),), wavelengths_nm=(540.0,), device="cpu", dtype=torch.complex128,
+                    config=tiny_forward().config.replace(factorization="li"))
 
 
 def test_check():

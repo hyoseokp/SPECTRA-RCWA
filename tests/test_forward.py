@@ -4,6 +4,7 @@ import math
 
 import torch
 
+import spectra_rcwa
 from conftest import eig_transmitted, rel, tiny_density, tiny_forward
 from spectra_rcwa import DEFAULT, REFERENCE_C128, shifted_disk_pupil
 
@@ -11,6 +12,12 @@ from spectra_rcwa import DEFAULT, REFERENCE_C128, shifted_disk_pupil
 def _eig_response(fwd, rho):
     fwd._transmitted = lambda p, a, g: eig_transmitted(p, a, g)
     return fwd.response(rho)
+
+
+def test_forward_alias():
+    assert spectra_rcwa.ColorRouterForward is spectra_rcwa.RCWAForward
+    assert "RCWAForward" in spectra_rcwa.__all__
+    assert "ColorRouterForward" not in spectra_rcwa.__all__
 
 
 def test_response_matches_eig():

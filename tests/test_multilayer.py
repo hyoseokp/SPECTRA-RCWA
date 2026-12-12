@@ -5,7 +5,7 @@ import dataclasses
 import torch
 
 from conftest import rel, tiny_density, tiny_stack
-from spectra_rcwa import DEFAULT, REFERENCE_C128, ColorRouterForward, shifted_disk_pupil
+from spectra_rcwa import DEFAULT, REFERENCE_C128, RCWAForward, shifted_disk_pupil
 from spectra_rcwa.multilayer import MultiLayerForward
 
 
@@ -18,7 +18,7 @@ def _make(cls, config=REFERENCE_C128, dtype=torch.complex128, **kw):
 
 def test_one_layer_equals_direct():
     rho = tiny_density()
-    direct = _make(ColorRouterForward, REFERENCE_C128.replace(boundary="direct")).response(rho)
+    direct = _make(RCWAForward, REFERENCE_C128.replace(boundary="direct")).response(rho)
     stacked = _make(MultiLayerForward, thicknesses_um=(0.6,)).response(rho[None])
     assert rel(stacked, direct) < 1e-11
     s64 = _make(MultiLayerForward, DEFAULT, torch.complex64, thicknesses_um=(0.6,)).response(rho[None].float())
@@ -38,7 +38,7 @@ def test_block_route_equals_the_recursion():
     both = torch.stack((tiny_density(grey=False).flip(0) * 0.7 + 0.15, rho))
     ref = _make(MultiLayerForward, DEFAULT, thicknesses_um=(0.3, 0.4)).response(both)
     assert rel(_make(MultiLayerForward, DEFAULT.replace(block_from_steps=1), thicknesses_um=(0.3, 0.4)).response(both), ref) < 1e-11
-    assert rel(_make(ColorRouterForward, DEFAULT.replace(block_from_steps=1)).response(rho), _make(ColorRouterForward, DEFAULT).response(rho)) < 1e-11
+    assert rel(_make(RCWAForward, DEFAULT.replace(block_from_steps=1)).response(rho), _make(RCWAForward, DEFAULT).response(rho)) < 1e-11
 
 
 def test_stored_block_equals_the_recursion():
@@ -62,7 +62,7 @@ def _flux(a, y):
 
 def test_energy_balance_and_absorption():
     rho = tiny_density()
-    fwd = _make(ColorRouterForward, DEFAULT)
+    fwd = _make(RCWAForward, DEFAULT)
     g = fwd._solves(0, None)
     below, top = fwd.stack_field([(rho, 0.6)], return_top=True)
     inc = _flux(g.e_in, g.vi)
@@ -71,7 +71,7 @@ def test_energy_balance_and_absorption():
     st = dataclasses.replace(tiny_stack(), eps_design=(4.14 + 0.034j) ** 2, eps_fill=2.13, eps_in=2.13, eps_out=2.13, thickness_um=1.5)
     res = []
     for cfg in (DEFAULT.replace(block_from_steps=10 ** 6), DEFAULT.replace(block_from_steps=1)):
-        f = ColorRouterForward(stack=st, rays=fwd.rays, wavelengths_nm=(540.0,), device="cpu", dtype=torch.complex128, config=cfg)
+        f = RCWAForward(stack=st, rays=fwd.rays, wavelengths_nm=(540.0,), device="cpu", dtype=torch.complex128, config=cfg)
         gg = f._solves(0, None)
         below, top = f.stack_field([(rho, 1.5)], return_top=True)
         res.append((_flux(below, gg.vo) / _flux(gg.e_in, gg.vi), _flux(top - gg.e_in, gg.vi) / _flux(gg.e_in, gg.vi)))

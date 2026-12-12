@@ -1,8 +1,9 @@
-"""Batched RCWA response of a single patterned layer under a partially coherent pupil.
+"""Batched RCWA forward model for periodic layered structures.
 
-For every (wavelength, pupil ray) the layer is solved for both polarisations at once, all solves of a call in
-one batch.  The output is the power reaching each quadrant of the detector plane ("wells" R, G2, G1, B of a
-2 x 2 colour-router pixel), incoherently averaged over the pupil and the two polarisations: Tabs[well, lambda].
+Each solve gives the fields for both incident polarisations at one wavelength and direction.  The model batches these
+solves to compute diffraction efficiencies, field amplitudes or the power reaching each quadrant of a detector plane.
+The quadrants (wells R, G2, G1, B) are named after a Bayer cell.  Their powers are averaged incoherently over the
+pupil and the two polarisations.
 
 With e' = i w P h and h' = i w Q e (z downward), a step h of a layer needs only entire functions of A = P Q:
 
@@ -146,8 +147,12 @@ class Ray:
             raise ValueError("Ray.theta_rad is the polar angle in radians, 0 <= theta < pi / 2; the direction around z goes in phi_rad")
 
 
-class ColorRouterForward:
-    """Tabs[well, wavelength] (float64) of a density map, differentiable with respect to the density.
+class RCWAForward:
+    """General RCWA forward model for a periodic stack, differentiable with respect to the pattern of each layer.
+
+    Use :meth:`efficiencies` for power per diffraction order, :meth:`amplitudes` for the complex amplitudes and
+    :meth:`stack_field` for the tangential electric field.  For a single patterned layer, :meth:`response` and
+    :meth:`responses` give the pupil-averaged power in each detector quadrant in ``WELL_ORDER`` (R, G2, G1, B).
 
     Args:
         stack: the layer stack.
@@ -404,8 +409,8 @@ class ColorRouterForward:
         if self.device.type == "cuda":
             if cfg.linalg_library:
                 torch.backends.cuda.preferred_linalg_library(cfg.linalg_library)
-            if self.cdt == torch.complex64 and torch.backends.cuda.matmul.allow_tf32 and not ColorRouterForward._tf32_warned:
-                ColorRouterForward._tf32_warned = True
+            if self.cdt == torch.complex64 and torch.backends.cuda.matmul.allow_tf32 and not RCWAForward._tf32_warned:
+                RCWAForward._tf32_warned = True
                 warnings.warn("torch.backends.cuda.matmul.allow_tf32 is on: TF32 products cost this solver up to 8e-2 in the gradient", stacklevel=3)
         _lincomb.ENABLED = cfg.fused_kernels
 
@@ -522,7 +527,7 @@ class ColorRouterForward:
     def _wells(self, out: torch.Tensor, g: SolveGeometry, strict: bool = True):
         """Quadrant fractions x exact transmission for both polarisations: [b, 4, 2], T [b, 2]."""
         if g.phase_x is None:
-            raise ValueError("the wells of a colour router need lattice_angle_deg 90; use efficiencies")
+            raise ValueError("detector wells require lattice_angle_deg=90. Use efficiencies for an oblique lattice.")
         n = self.n_orders
         ox, oy = self.orders
         exy = out * g.out_phase[:, :, None]
@@ -573,11 +578,11 @@ class ColorRouterForward:
 
     # ------------------------------------------------------------------ public
     def response(self, density: torch.Tensor) -> torch.Tensor:
-        """Tabs[well, wavelength] (float64) for one density [H, W] with values in [0, 1]."""
+        """Detector quadrant powers Tabs[well, wavelength] (float64) for one density [H, W] with values in [0, 1]."""
         return self.responses(density[None])[0]
 
     def responses(self, densities: torch.Tensor) -> torch.Tensor:
-        """Tabs[density, well, wavelength] for D densities [D, H, W], all solves in one batch."""
+        """Detector quadrant powers Tabs[density, well, wavelength] for D densities [D, H, W]."""
         if densities.ndim != 3 or tuple(densities.shape[1:]) != self.shape:
             raise ValueError("densities must be [D, *density_shape]")
         if self.complex_frequency:
@@ -645,7 +650,11 @@ class ColorRouterForward:
         return tabs
 
 
-def value_and_grad(forward: ColorRouterForward, density: torch.Tensor, objective: Callable[[torch.Tensor], torch.Tensor],
+# Former name, kept for existing code until its removal in 2.0.
+ColorRouterForward = RCWAForward
+
+
+def value_and_grad(forward: RCWAForward, density: torch.Tensor, objective: Callable[[torch.Tensor], torch.Tensor],
                    tf32_backward: bool | None = None, objective_on_cpu: bool = True):
     """Objective value and its gradient with respect to the density, as benchmarked.
 

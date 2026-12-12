@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Changed
+* Renamed the general forward model from `ColorRouterForward` to `RCWAForward`. The former name remains available as an alias until 2.0.
+
 ## 1.7.1 (2026-12-13)
 
 Added

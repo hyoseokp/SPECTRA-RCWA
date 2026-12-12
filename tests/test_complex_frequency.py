@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 import torch
 
-from spectra_rcwa import ColorRouterForward, Ray, Stack
+from spectra_rcwa import RCWAForward, Ray, Stack
 from spectra_rcwa import problem as P
 
 
@@ -74,7 +74,7 @@ def test_powers_and_gradients_are_refused_at_complex_frequencies():
         P.solve(pb)
     st = Stack(period_um=(1.0, 1.0), thickness_um=0.25, density_shape=(16, 1), fourier_orders=(2, 0), eps_design=4.0, eps_fill=1.0,
                rayleigh_nudge=0.0)
-    fwd = ColorRouterForward(stack=st, rays=[Ray(0.0, 0.0, 1.0)], wavelengths_nm=[1000 / (0.9 - 0.01j)], device="cpu", dtype=torch.complex128)
+    fwd = RCWAForward(stack=st, rays=[Ray(0.0, 0.0, 1.0)], wavelengths_nm=[1000 / (0.9 - 0.01j)], device="cpu", dtype=torch.complex128)
     rho = torch.zeros(16, 1, dtype=torch.float64)
     rho[:8] = 1
     with pytest.raises(ValueError, match="amplitudes"):
