@@ -133,8 +133,8 @@ def test_normal_incidence_columns_are_x_and_y():
     assert float((columns - torch.eye(2, dtype=columns.dtype)).abs().max()) < 1e-12
 
 
-def test_energy_guard_goes_on_past_a_retry_that_is_not_finite(monkeypatch):
-    """At wavelength = period / 2 and normal incidence the retry without a nudge sits on a Rayleigh point; the next nudge has to be tried."""
+def test_energy_guard_retries_a_failed_solve(monkeypatch):
+    """A solve that fails the energy check is solved again at the first retry nudge (at wavelength = period / 2, a Rayleigh point)."""
     rho = tiny_density()
     fwd = _make(tiny_stack(), rays=(Ray(0.0, 0.0, 1.0),), wl=(600.0,))
     ref = fwd.response(rho)
@@ -150,7 +150,7 @@ def test_energy_guard_goes_on_past_a_retry_that_is_not_finite(monkeypatch):
 
     monkeypatch.setattr(fwd, "_run", flagged)
     out = fwd.response(rho)
-    assert fwd.guard_events and fwd.guard_events[0]["nudge_used"] == F.ENERGY_GUARD_RETRY_NUDGES[1]
+    assert fwd.guard_events and fwd.guard_events[0]["nudge_used"] == F.ENERGY_GUARD_RETRY_NUDGES[0]
     assert rel(out, ref) < 1e-2                                       # another frequency next to a Rayleigh point
 
 
@@ -175,16 +175,27 @@ def test_large_matrices_after_set_num_threads():
     subprocess.run([sys.executable, "-c", "import test_general; test_general._after_set_num_threads()"], check=True, env=env)
 
 
-def test_exact_frequency_and_automatic_rayleigh_nudge():
-    stack = Stack(period_um=(0.5, 0.5), thickness_um=0.2, density_shape=(16, 16), fourier_orders=(2, 2), eps_design=4.0, eps_out=2.25)
+def test_exact_frequency_and_rayleigh_point():
+    stack = Stack(period_um=(0.5, 0.5), thickness_um=0.3, density_shape=(16, 16), fourier_orders=(2, 2), eps_design=4.0, eps_out=2.25)
     fwd = _make(stack, rays=(Ray(0.0, 0.0, 1.0),), wl=(620.0, 500.0))         # 500 nm at normal incidence: orders (+-1, 0) graze the superstrate
     g = fwd._solves(0, None)
-    assert g.nudge.tolist() == [0.0, 1e-4]
-    assert float(g.omega[0].real) == 2 * math.pi * (1 / 0.62)                        # the exact 2 pi / wavelength, with nothing nudged
-    t, r = fwd.efficiencies([(torch.ones(16, 16, dtype=torch.float64), 0.2)])
+    assert g.nudge.tolist() == [0.0, 0.0]
+    assert float(g.omega[0].real) == 2 * math.pi * (1 / 0.62)                  # the exact 2 pi / wavelength
+    rho = tiny_density()
+    t, r = fwd.efficiencies([(rho, 0.3)])
     assert bool(torch.isfinite(t).all()) and float((t.sum(1) + r.sum(1) - 1).abs().max()) < 1e-11
-    fixed = _make(dataclasses.replace(stack, rayleigh_nudge=1e-4), rays=(Ray(0.0, 0.0, 1.0),), wl=(620.0,))
-    assert fixed._solves(0, None).nudge.tolist() == [1e-4]
+    side = [_make(stack, rays=(Ray(0.0, 0.0, 1.0),), wl=(500.0 * (1 + e),)).efficiencies([(rho, 0.3)])[0][0] for e in (-1e-12, 1e-12)]
+    assert all(float((t[1] - x).abs().max()) < 1e-5 for x in side)             # the limit from both sides of the Rayleigh point
+    on = _make(stack, rays=(Ray(0.0, 0.0, 1.0),), wl=(500.0,))
+    weights = torch.linspace(-1.0, 1.0, 4, dtype=torch.float64)[:, None]
+    r_ = rho.clone().requires_grad_(True)
+    value = (on.response(r_) * weights).sum()
+    grad = torch.autograd.grad(value, r_)[0]
+    v = torch.randn(rho.shape, dtype=torch.float64, generator=torch.Generator().manual_seed(3))
+    v, h = v / v.norm(), 1e-5
+    with torch.no_grad():
+        fd = float(((on.response(rho + h * v) - on.response(rho - h * v)) * weights).sum() / (2 * h))
+    assert abs(float((grad * v).sum()) - fd) < 1e-6 * max(abs(fd), 1e-3)
 
 
 def test_permittivity_matrices():

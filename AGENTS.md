@@ -36,7 +36,7 @@ Install a CUDA build of PyTorch first for GPU runs. Single precision on CUDA use
 - `density[i, j]` is the sample at x = iΛx/H, y = jΛy/W (on an oblique lattice at (i/H) a1 + (j/W) a2); density 1 is `eps_design`, 0 is `eps_fill`. H and W must be at least 4 × orders + 1 (of the largest m and n kept).
 - `fourier_orders=(M, N)` keeps (2M + 1)(2N + 1) orders; (M, 0) is a 1D grating with ridges along y. `efficiencies` returns (T, R), each `[solves, orders, 2]`; order (m, n) is at index (m + M)(2N + 1) + (n + N). Solves run over wavelengths, then directions: index = wavelength × directions + direction.
 - The two columns are the incident polarisations p cos φ − s sin φ and p sin φ + s cos φ: p and s for φ = 0, x and y at normal incidence. The JSON problems and MCP tools report p and s for any φ.
-- Solves run at the exact frequency 1/λ. Only a solve with an order of the superstrate or substrate on its Rayleigh point moves to (1 + 1e-4)/λ (`rayleigh_nudge=None`, the default; `solved_at_nm` in a problem result gives the wavelength used). A number for `rayleigh_nudge` in `Stack` (or the problem) solves every wavelength at (1 + `rayleigh_nudge`)/λ.
+- Solves run at the exact frequency 1/λ, also on a Rayleigh point (an order of the superstrate or substrate with kz = 0 is taken at kz = 1e-8 k0, the limit to about 1e-10). `rayleigh_nudge` > 0 in `Stack` (or the problem) solves every wavelength at (1 + `rayleigh_nudge`)/λ.
 
 ## Shortest working path
 

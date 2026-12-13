@@ -4,9 +4,10 @@
 
 Fixed
 * The frequency is 2π/λ with the exact π. Earlier versions used torcwa's 3.141592652589793, which put every solve 3e-10 off in frequency.
-* A real wavelength is now solved at its exact frequency by default. `Stack.rayleigh_nudge` defaults to None, which moves a solve to
-  (1 + 1e-4)/λ only where an order of the superstrate or substrate sits on its Rayleigh point; before, every solve ran at (1 + 1e-4)/λ.
-  A number keeps the earlier behaviour. Results change by about 1e-4 relative in wavelength; set `rayleigh_nudge=1e-4` to reproduce them.
+* A real wavelength is now solved at its exact frequency. `Stack.rayleigh_nudge` defaults to 0 instead of 1e-4, which put every solve at
+  (1 + 1e-4)/λ. An order of the superstrate or substrate on its Rayleigh point (kz = 0) is taken at kz = 1e-8 k0; on such a point the
+  efficiencies agree with the limit from either side to about 1e-10, where the 1e-4 nudge was off by 6e-5. Set `rayleigh_nudge=1e-4` to
+  reproduce earlier results. The energy guard now retries at nudges 1e-4 and 5e-4.
 
 Added
 * `RCWAForward.permittivity_matrices(eps)` takes a permittivity map [H, W] (or one per wavelength) of any number of isotropic materials and

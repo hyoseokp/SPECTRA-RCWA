@@ -42,7 +42,7 @@ from .normals import in_plane, normal_tensor
 Permittivity = Union[complex, float, Callable[[float], complex]]
 
 ENERGY_GUARD_EPS = 0.02
-ENERGY_GUARD_RETRY_NUDGES = (0.0, 5.0e-4)
+ENERGY_GUARD_RETRY_NUDGES = (1.0e-4, 5.0e-4)
 WELL_ORDER = ("R", "G2", "G1", "B")
 
 
@@ -77,9 +77,8 @@ class Stack:
     material has Im(eps) > 0, and the superstrate is lossless.  The design density rho in [0, 1] mixes ``eps_fill`` (rho = 0) and ``eps_design``
     (rho = 1) linearly.  ``density[i, j]`` is the sample at x = i period_x / H, y = j period_y / W (first index along x), and H, W are at least
     4 * fourier_orders + 1, the harmonics the layer matrices use.  The detector samples (even counts) sit at (k + 0.5) period / samples, and each
-    well is one quadrant of the cell.  ``rayleigh_nudge`` None (default) solves at the exact frequency 1 / wavelength, moved to
-    (1 + 1e-4) / wavelength only where an order of the superstrate or substrate sits on its Rayleigh point; a number solves every wavelength at
-    (1 + rayleigh_nudge) / wavelength.
+    well is one quadrant of the cell.  Every solve runs at the frequency (1 + rayleigh_nudge) / wavelength, 1 / wavelength by default; an
+    order of the superstrate or substrate on its Rayleigh point (kz = 0) is taken at kz = 1e-8 k0 (:data:`spectra_rcwa.geometry.KZ_FLOOR`).
 
     ``lattice_angle_deg`` is the angle between the lattice vectors a1 = (period_x, 0) and a2 = period_y (cos, sin) of an oblique lattice (60 or 120 with
     equal periods: hexagonal); ``density[i, j]`` is then the sample at (i / H) a1 + (j / W) a2, and order (m, n) adds m b1 + n b2 of the reciprocal
@@ -102,7 +101,7 @@ class Stack:
     eps_out: Permittivity = 1.0
     detector_z_um: float = 1.0
     detector_samples: tuple[int, int] = (24, 24)
-    rayleigh_nudge: float | None = None
+    rayleigh_nudge: float = 0.0
     lattice_angle_deg: float = 90.0
     truncation: str = "auto"
 
@@ -562,7 +561,7 @@ class RCWAForward:
         ok = torch.isfinite(total.detach()) & (total.detach() > 0)
         if strict and not bool(ok.all()):
             raise RuntimeError("detector-plane field power is not finite and positive: an order of the superstrate or substrate may sit on a "
-                               "Rayleigh point (Stack.rayleigh_nudge None or > 0 moves the frequency off it)")
+                               "Rayleigh point (Stack.rayleigh_nudge > 0 moves the frequency off it)")
         fractions = field / torch.where(ok, total, torch.ones_like(total))
         exo, eyo = out[:, :n], out[:, n:]
         c = g.coef[:, :, :, None]

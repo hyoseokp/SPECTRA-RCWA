@@ -282,9 +282,9 @@ formula on a circle across the real axis to 1e-14, with the centre solved as a r
   and for arrays with `pixels: true`; `convergence_in_orders` with a `tolerance` raises the orders until the efficiencies settle.
   The detector samples sit at (k + 0.5)Λ/S, and a well is its share of |E|² on the detector plane, a midpoint rule on `detector_samples`, times the
   total transmission.
-* A real wavelength is solved at the exact frequency 1/λ. Where an order of the superstrate or substrate sits on its Rayleigh point, that solve
-  moves to (1 + 1e-4)/λ (`rayleigh_nudge=None`, the default); a number solves every wavelength at (1 + `rayleigh_nudge`)/λ. A complex frequency
-  is solved as given.
+* A real wavelength is solved at the exact frequency 1/λ, also on a Rayleigh point: an order of the superstrate or substrate with kz = 0 is
+  taken at kz = 1e-8 k0, which gives the limit of the efficiencies to about 1e-10. `rayleigh_nudge` > 0 solves every wavelength at
+  (1 + `rayleigh_nudge`)/λ instead. A complex frequency is solved as given.
 * On CUDA the solver selects MAGMA for the process (`SolverConfig.linalg_library`; an empty string leaves the setting alone); its own LU factorisations and inverses run in cuSOLVER or in the kernels of the package. It expects TF32
   products off, which is torch's default. One GPU per process: the kernels belong to the current CUDA device.
 * The factors of a solve live as long as its graph. In a loop, drop the outputs of the last evaluation (`del tabs, loss`, or evaluate inside a

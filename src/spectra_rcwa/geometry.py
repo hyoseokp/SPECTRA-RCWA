@@ -26,8 +26,7 @@ import math
 
 import torch
 
-RAYLEIGH_NUDGE = 1.0e-4  # the frequency step of an automatic nudge (Stack.rayleigh_nudge None) off a Rayleigh point
-RAYLEIGH_TOL = 1.0e-9    # |eps - kx^2 - ky^2| below this (in units of k0^2) puts an order of a half-space on its Rayleigh point
+KZ_FLOOR = 1.0e-8  # |kz| / k0 of an order on its Rayleigh point in a half-space, which is 0 there: the limit to about 1e-10 in the efficiencies
 
 
 def reciprocal(period, lattice_angle_deg: float = 90.0):
@@ -112,6 +111,7 @@ def _kz(eps, kx, ky, continued: bool = False):
     continuation of that choice to a complex frequency, Re kz + Im kz > 0, with its branch cut where kz^2 is negative imaginary, away from
     the real axis; a leaky order of a resonance at Im w < 0 then has Im kz < 0, a field that grows away from the stack."""
     kz = torch.sqrt(eps - kx ** 2 - ky ** 2)
+    kz = torch.where(kz.abs() < KZ_FLOOR, torch.full_like(kz, 1j * KZ_FLOOR), kz)   # an order on its Rayleigh point
     if continued:
         return torch.where(kz.real + kz.imag < 0, -kz, kz)
     return torch.where(torch.imag(kz) < 0, torch.conj(kz), kz)
@@ -167,9 +167,6 @@ def build_geometry(solves, *, orders, detector_samples, period, thickness, detec
                    eps_in_fn, eps_out_fn, cdt=torch.complex64, order_list=None, lattice_angle_deg=90.0) -> SolveGeometry:
     """Constants for a list of solves ``(lam_idx, ray_idx, wl_um, theta, phi, nudge)``.
 
-    A ``nudge`` of None solves at the exact frequency, or at (1 + RAYLEIGH_NUDGE) times it when an order of the superstrate or substrate
-    sits on its Rayleigh point there; the nudge used is in ``SolveGeometry.nudge``.
-
     A complex ``wl_um`` is the complex frequency 1 / wl_um, solved without the nudge.  Its in-plane wavevector is real, that of the real part
     of the frequency in the direction (theta, phi), as in S4, so that a pole is a resonance at a real Bloch wavevector; the superstrate and
     substrate take the continued branch of kz (:func:`_kz`).
@@ -192,37 +189,26 @@ def build_geometry(solves, *, orders, detector_samples, period, thickness, detec
     lam_idx, ray_idx, nudges, phis, thetas, complex_rows = [], [], [], [], [], []
     for (li, ri, wl, theta, phi, nudge) in solves:
         cplx = isinstance(wl, complex) and wl.imag != 0
+        nudge = 0.0 if cplx else nudge
+        freq = (1.0 / wl) * (1.0 + nudge)
+        freq_t = torch.as_tensor(freq, dtype=cdt, device=device)
         eps_in = torch.as_tensor(eps_in_fn(wl), dtype=cdt, device=device)
         eps_out = torch.as_tensor(eps_out_fn(wl), dtype=cdt, device=device)
         inc = torch.as_tensor(theta, dtype=cdt, device=device)
         azi = torch.as_tensor(phi, dtype=cdt, device=device)
         n_in = torch.real(torch.sqrt(eps_in))
-
-        def wavevectors(nudge):
-            freq = (1.0 / wl) * (1.0 + nudge)
-            freq_t = torch.as_tensor(freq, dtype=cdt, device=device)
-            kx0 = n_in * torch.sin(inc) * torch.cos(azi)
-            ky0 = n_in * torch.sin(inc) * torch.sin(azi)
-            if cplx:                                                   # k / w with the real k of Re(w)
-                kx0, ky0 = kx0 * (freq.real / freq), ky0 * (freq.real / freq)
-            if lattice_angle_deg == 90:
-                gx, gy = 1 / (lx * freq_t), 1 / (ly * freq_t)
-                ky = ky0 + order_n * gy
-            else:
-                gx, gy = b1x / freq_t, b2y / freq_t
-                ky = ky0 + (order_m * (b1y / freq_t) + order_n * gy)
-            return freq, freq_t, kx0, ky0, gx, gy, kx0 + order_m * gx, ky
-
-        if cplx:
-            nudge = 0.0
-        elif nudge is None:                                            # exact frequency unless an order grazes a half-space
-            *_, kx, ky = wavevectors(0.0)
-            k2 = kx * kx + ky * ky
-            grazing = min(float((eps_in - k2).abs().min()), float((eps_out - k2).abs().min())) < RAYLEIGH_TOL
-            nudge = RAYLEIGH_NUDGE if grazing else 0.0
-        freq, freq_t, kx0, ky0, gx, gy, kx, ky = wavevectors(nudge)
+        kx0 = n_in * torch.sin(inc) * torch.cos(azi)
+        ky0 = n_in * torch.sin(inc) * torch.sin(azi)
+        if cplx:                                                       # k / w with the real k of Re(w)
+            kx0, ky0 = kx0 * (freq.real / freq), ky0 * (freq.real / freq)
+        if lattice_angle_deg == 90:
+            gx, gy = 1 / (lx * freq_t), 1 / (ly * freq_t)
+            ky = ky0 + order_n * gy
+        else:
+            gx, gy = b1x / freq_t, b2y / freq_t
+            ky = ky0 + (order_m * (b1y / freq_t) + order_n * gy)
         rows["omega"].append(torch.as_tensor(2 * math.pi * freq, dtype=cdt, device=device))
-        rows["kx"].append(kx)
+        rows["kx"].append(kx0 + order_m * gx)
         rows["ky"].append(ky)
         rows["eps_out"].append(eps_out)
         rows["eps_in"].append(eps_in)
