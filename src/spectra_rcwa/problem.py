@@ -120,9 +120,9 @@ SCHEMA = {
                         "(not tied to grid), and its Fourier coefficients are exact."},
             "eps_design": PERMITTIVITY | {"description": "Optional: other materials for this layer. Such a layer gets no gradient."},
             "eps_fill": PERMITTIVITY}}},
-        "rayleigh_nudge": {"type": "number", "description": "Every solve runs at the frequency (1 + rayleigh_nudge) / wavelength, which keeps the orders off "
-                           "their Rayleigh points (grazing orders). Default 1e-4, the library default: a 633 nm solve is at 632.94 nm. Set 0 to compare "
-                           "with an analytic result away from a Rayleigh point."},
+        "rayleigh_nudge": {"type": ["number", "null"], "description": "Default (absent or null): the exact frequency 1 / wavelength, moved to "
+                           "(1 + 1e-4) / wavelength only for a solve with an order of the superstrate or substrate on its Rayleigh point (a grazing "
+                           "order); solved_at_nm gives the wavelength used. A number solves every wavelength at (1 + rayleigh_nudge) / wavelength."},
         "precision": {"enum": ["double", "single"], "description": "double (complex128, default on the CPU) or single (complex64, default on a GPU)"},
         "device": {"enum": ["auto", "cpu", "cuda"], "description": "auto: CUDA if available with torch >= 2.8, otherwise the CPU"},
     },
@@ -529,7 +529,7 @@ def _forward(problem, eps_design=None, eps_fill=None, orders=None):
                   eps_design=permittivity(problem["eps_design"] if eps_design is None else eps_design),
                   eps_fill=permittivity(problem.get("eps_fill", 1.0) if eps_fill is None else eps_fill),
                   eps_in=permittivity(problem.get("eps_in", 1.0)), eps_out=permittivity(problem.get("eps_out", 1.0)), detector_samples=(8, 8),
-                  rayleigh_nudge=float(problem.get("rayleigh_nudge", Stack.rayleigh_nudge)),
+                  rayleigh_nudge=None if problem.get("rayleigh_nudge") is None else float(problem["rayleigh_nudge"]),
                   lattice_angle_deg=_angle(problem), truncation=problem.get("truncation", "auto"))
     incid = problem.get("incidence") or [dict(theta_deg=0.0, phi_deg=0.0)]
     rays = tuple(Ray(math.radians(float(i.get("theta_deg", 0.0))), math.radians(float(i.get("phi_deg", 0.0))), 1.0, n_in) for i in incid)
@@ -628,10 +628,11 @@ def solve(problem: dict, threshold: float = 1e-6) -> dict:
     lossless = all(anisotropy.lossless(permittivity(v)) for v in
                    [problem.get("eps_out", 1.0), problem["eps_design"], problem.get("eps_fill", 1.0)]
                    + [layer[k] for layer in problem["layers"] for k in ("eps_design", "eps_fill") if k in layer])
+    used = fwd.geometry(range(len(fwd.solve_spec)), [fwd.stack.rayleigh_nudge] * len(fwd.solve_spec)).nudge.tolist()
     results = []
     for li, wl in enumerate(fwd.wavelengths_nm):
         for di, inc in enumerate(incid):
-            entry = dict(wavelength_nm=wl, solved_at_nm=wl / (1 + fwd.stack.rayleigh_nudge), theta_deg=float(inc.get("theta_deg", 0.0)), phi_deg=float(inc.get("phi_deg", 0.0)))
+            entry = dict(wavelength_nm=wl, solved_at_nm=wl / (1 + used[li * n_dir + di]), theta_deg=float(inc.get("theta_deg", 0.0)), phi_deg=float(inc.get("phi_deg", 0.0)))
             for side, arr, medium in (("transmitted", t, "eps_out"), ("reflected", r, "eps_in")):
                 rows = []
                 nr = permittivity(problem.get(medium, 1.0))
@@ -667,8 +668,8 @@ def amplitudes(problem: dict) -> dict:
     complex frequency f the in-plane wavevector is real, 2 pi Re(f) n sin(theta) in the direction of the incidence, as in S4, and the superstrate
     and substrate take the analytic continuation of the outgoing waves.  t and r are then the continuation of the real-frequency amplitudes
     (analytic in f at normal incidence, where the in-plane wavevector is zero), and their poles are the resonances of the stack at that
-    real Bloch wavevector (Im f < 0 for a decaying one, time dependence exp(-i w t)).  Real wavelengths are solved with the
-    Rayleigh nudge, complex ones without."""
+    real Bloch wavevector (Im f < 0 for a decaying one, time dependence exp(-i w t)).  Real wavelengths take the Rayleigh nudge of
+    the stack (by default only on a Rayleigh point), complex ones none."""
     report = _raise_if_invalid(problem)
     fwd = _forward(problem)
     with torch.no_grad():

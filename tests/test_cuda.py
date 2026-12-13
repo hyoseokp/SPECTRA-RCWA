@@ -94,12 +94,11 @@ def test_handwritten_sqrt_backward_vs_plain():
 
 def test_cuda_value_and_gradient_at_cutoff():
     from spectra_rcwa import RCWAForward, value_and_grad
-    from test_near_cutoff import RAY, WEIGHTS, WL_FAR, WL_P, WL_Q, _l2, _reference
-    from conftest import tiny_stack
+    from test_near_cutoff import RAY, STACK, WEIGHTS, WL_FAR, WL_P, WL_Q, _l2, _reference
     rho = tiny_density()
     for wl in (WL_P, WL_Q, WL_FAR):
         v_ref, g_ref = _reference(wl, rho)
-        fwd = RCWAForward(stack=tiny_stack(), rays=RAY, wavelengths_nm=(wl,), device="cuda", dtype=torch.complex64, config=DEFAULT)
+        fwd = RCWAForward(stack=STACK, rays=RAY, wavelengths_nm=(wl,), device="cuda", dtype=torch.complex64, config=DEFAULT)
         _, v, g = value_and_grad(fwd, rho.float(), lambda t: (t * WEIGHTS.to(t.device)).sum())
         assert abs(v - v_ref) < 2e-5 * abs(v_ref)
         assert _l2(g.double().cpu(), g_ref) < 3e-3

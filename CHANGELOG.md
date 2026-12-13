@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.7.3 (2026-12-13)
+
+Fixed
+* The frequency is 2π/λ with the exact π. Earlier versions used torcwa's 3.141592652589793, which put every solve 3e-10 off in frequency.
+* A real wavelength is now solved at its exact frequency by default. `Stack.rayleigh_nudge` defaults to None, which moves a solve to
+  (1 + 1e-4)/λ only where an order of the superstrate or substrate sits on its Rayleigh point; before, every solve ran at (1 + 1e-4)/λ.
+  A number keeps the earlier behaviour. Results change by about 1e-4 relative in wavelength; set `rayleigh_nudge=1e-4` to reproduce them.
+
+Added
+* `RCWAForward.permittivity_matrices(eps)` takes a permittivity map [H, W] (or one per wavelength) of any number of isotropic materials and
+  returns the layer matrices that `layer_block` and `stack_field` accept in place of a density.
+
 ## 1.7.2 (2026-12-13)
 
 Changed

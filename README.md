@@ -51,7 +51,7 @@ fwd = RCWAForward(stack=stack, rays=[Ray(math.radians(10.0), 0.0, 1.0)], wavelen
 x = torch.arange(512, device=fwd.device) / 512                  # sample positions in periods
 rho = ((x >= 0.25) & (x < 0.75)).double()[:, None].requires_grad_()   # density: 1 = ridge, 0 = air
 T, R = fwd.efficiencies([(rho, 0.5)])                           # [solves, orders, (p, s)]; order m at index m + 20
-print(T[0, 21], T.sum(1) + R.sum(1))                            # +1 order (0.4486, 0.2656), T + R = 1 for a lossless grating
+print(T[0, 21], T.sum(1) + R.sum(1))                            # +1 order (0.4493, 0.2665), T + R = 1 for a lossless grating
 T[0, 21, 0].backward()                                          # rho.grad: d(+1 order, p) / d(density)
 ```
 
@@ -271,8 +271,9 @@ formula on a circle across the real axis to 1e-14, with the centre solved as a r
   features or the waves in the pattern. Metals and other high-contrast patterns converge slowly in the orders.
 * A pattern mixes two non-magnetic materials linearly through the density, isotropic or with a 3 x 3 permittivity tensor each (see
   [Anisotropic layers](#anisotropic-layers)), and `MultiLayerForward` uses the same two in every layer; a
-  uniform layer is density 0 or 1, or `uniform_block(eps, thickness_um)` for any permittivity. A patterned layer of other materials goes into `stack_field` as the `layer_block` of a second forward with the same
-  lattice, orders, rays and wavelengths.
+  uniform layer is density 0 or 1, or `uniform_block(eps, thickness_um)` for any permittivity. A patterned layer of other materials is
+  `(fwd.permittivity_matrices(eps), thickness_um)`, with `eps` its permittivity map [H, W] (or [wavelengths, H, W]) of any number of isotropic
+  materials.
 * The time dependence is exp(−iωt), so absorption is Im ε > 0. Lengths are in µm, wavelengths in nm and `Ray` angles in radians (polar angle from
   z in the reference medium, azimuth from x). Light comes from the superstrate, which is lossless. The two columns of a field are the
   polarisations p cos φ − s sin φ and p sin φ + s cos φ, which are x and y at normal incidence.
@@ -281,8 +282,9 @@ formula on a circle across the real axis to 1e-14, with the centre solved as a r
   and for arrays with `pixels: true`; `convergence_in_orders` with a `tolerance` raises the orders until the efficiencies settle.
   The detector samples sit at (k + 0.5)Λ/S, and a well is its share of |E|² on the detector plane, a midpoint rule on `detector_samples`, times the
   total transmission.
-* Every solve at a real wavelength runs at the frequency (1 + `rayleigh_nudge`)/λ, 1e-4 by default, so that no order of the half-spaces sits on a Rayleigh point (a complex frequency is solved as given); π is
-  torcwa's 3.141592652589793, to match it digit for digit.
+* A real wavelength is solved at the exact frequency 1/λ. Where an order of the superstrate or substrate sits on its Rayleigh point, that solve
+  moves to (1 + 1e-4)/λ (`rayleigh_nudge=None`, the default); a number solves every wavelength at (1 + `rayleigh_nudge`)/λ. A complex frequency
+  is solved as given.
 * On CUDA the solver selects MAGMA for the process (`SolverConfig.linalg_library`; an empty string leaves the setting alone); its own LU factorisations and inverses run in cuSOLVER or in the kernels of the package. It expects TF32
   products off, which is torch's default. One GPU per process: the kernels belong to the current CUDA device.
 * The factors of a solve live as long as its graph. In a loop, drop the outputs of the last evaluation (`del tabs, loss`, or evaluate inside a
@@ -510,7 +512,7 @@ To cite a particular version of the code as well:
   title   = {{SPECTRA-RCWA}: eigendecomposition-free batched {RCWA} forward and adjoint in {PyTorch}},
   doi     = {10.5281/zenodo.24459563},
   url     = {https://github.com/hyoseokp/spectra-rcwa},
-  version = {1.7.2},
+  version = {1.7.3},
   year    = {2026}
 }
 ```

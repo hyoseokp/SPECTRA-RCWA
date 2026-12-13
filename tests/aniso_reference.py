@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import math
 
-from spectra_rcwa.geometry import TORCWA_PI
-
 import numpy as np
 import torch
 
@@ -55,7 +53,7 @@ def _iso_modes(n, xi, sign):
 
 def berreman(layers, n_in, n_out, wl_um, theta, phi=0.0):
     """(T, R), each [2] for p and s incidence, of uniform layers [(eps 3 x 3, thickness um)], top first, between isotropic media."""
-    k0 = 2 * TORCWA_PI / wl_um                                         # the constant of the solver, so that they agree to rounding
+    k0 = 2 * math.pi / wl_um                                            # as in the solver, so that they agree to rounding
     xi = n_in * math.sin(theta)
     rz = rotation_z(-phi)
     mats = [(rz @ np.asarray(e, dtype=complex) @ rz.T, d) for e, d in layers]

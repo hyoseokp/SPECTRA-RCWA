@@ -173,3 +173,34 @@ def test_large_matrices_after_set_num_threads():
     In a process of its own: set_num_threads cannot be taken back, and the other tests compare with torch.linalg."""
     env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
     subprocess.run([sys.executable, "-c", "import test_general; test_general._after_set_num_threads()"], check=True, env=env)
+
+
+def test_exact_frequency_and_automatic_rayleigh_nudge():
+    stack = Stack(period_um=(0.5, 0.5), thickness_um=0.2, density_shape=(16, 16), fourier_orders=(2, 2), eps_design=4.0, eps_out=2.25)
+    fwd = _make(stack, rays=(Ray(0.0, 0.0, 1.0),), wl=(620.0, 500.0))         # 500 nm at normal incidence: orders (+-1, 0) graze the superstrate
+    g = fwd._solves(0, None)
+    assert g.nudge.tolist() == [0.0, 1e-4]
+    assert float(g.omega[0].real) == 2 * math.pi * (1 / 0.62)                        # the exact 2 pi / wavelength, with nothing nudged
+    t, r = fwd.efficiencies([(torch.ones(16, 16, dtype=torch.float64), 0.2)])
+    assert bool(torch.isfinite(t).all()) and float((t.sum(1) + r.sum(1) - 1).abs().max()) < 1e-11
+    fixed = _make(dataclasses.replace(stack, rayleigh_nudge=1e-4), rays=(Ray(0.0, 0.0, 1.0),), wl=(620.0,))
+    assert fixed._solves(0, None).nudge.tolist() == [1e-4]
+
+
+def test_permittivity_matrices():
+    stack = tiny_stack()
+    fwd = _make(stack, rays=RAYS[:2])
+    rho = tiny_density()
+    eps_d, eps_f = (F._eps(stack.eps_design, w / 1000) for w in fwd.wavelengths_nm), (F._eps(stack.eps_fill, w / 1000) for w in fwd.wavelengths_nm)
+    maps = torch.stack([f + rho.to(torch.complex128) * (d - f) for d, f in zip(eps_d, eps_f)])
+    t0, r0 = fwd.efficiencies([(rho, 0.6)])
+    t1, r1 = fwd.efficiencies([(fwd.permittivity_matrices(maps), 0.6)])         # the same layer given by its permittivity map
+    assert rel(t1, t0) < 1e-12 and rel(r1, r0) < 1e-12
+    three = torch.full(stack.density_shape, 2.25, dtype=torch.complex128)
+    three[: three.shape[0] // 2] = 4.0
+    three[:, : three.shape[1] // 3] = (2.0 + 0.05j) ** 2                         # three materials, one absorbing, the same at every wavelength
+    t, r = fwd.efficiencies([(fwd.permittivity_matrices(three), 0.3), (rho, 0.6)])
+    loss = 1 - t.sum(1) - r.sum(1)
+    assert float(loss.min()) > 0 and float(loss.max()) < 1
+    with pytest.raises(ValueError):
+        fwd.permittivity_matrices(three[:-1])

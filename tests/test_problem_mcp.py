@@ -42,9 +42,10 @@ def test_slab_against_airy():
         r12, r23, ph = (n1 - n2) / (n1 + n2), (n2 - n3) / (n2 + n3), np.exp(2j * np.pi * n2 * d / wl)
         return abs((r12 + r23 * ph ** 2) / (1 + r12 * r23 * ph ** 2)) ** 2
 
-    exact = P.solve(cpu(P.example("slab"), rayleigh_nudge=0.0))["results"][0]
-    assert abs(exact["total"]["R"]["p"] - airy(0.54)) < 1e-8 and abs(exact["total"]["R"]["s"] - airy(0.54)) < 1e-8   # pi as in torcwa
-    nudged = P.solve(cpu(P.example("slab")))["results"][0]                       # the default solves at 540 nm / (1 + 1e-4)
+    exact = P.solve(cpu(P.example("slab")))["results"][0]                        # the default: the exact frequency off a Rayleigh point
+    assert exact["solved_at_nm"] == 540.0
+    assert abs(exact["total"]["R"]["p"] - airy(0.54)) < 1e-12 and abs(exact["total"]["R"]["s"] - airy(0.54)) < 1e-12
+    nudged = P.solve(cpu(P.example("slab"), rayleigh_nudge=1e-4))["results"][0]  # a fixed nudge solves at 540 nm / (1 + 1e-4)
     assert abs(nudged["total"]["R"]["p"] - airy(nudged["solved_at_nm"] / 1000)) < 1e-8 < abs(nudged["total"]["R"]["p"] - airy(0.54))
 
 

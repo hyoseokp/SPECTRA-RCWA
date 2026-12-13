@@ -75,7 +75,7 @@ class MultiLayerForward(RCWAForward):
         self._prepare()
         e_all, einv_all = self._econv(density)                        # row = layer * L + wavelength
         n = len(self.solve_spec)
-        nudges = [float(self.stack.rayleigh_nudge)] * n
+        nudges = [self.stack.rayleigh_nudge] * n
         if cfg.boundary == "entire":
             chunk, wells = self.chunk or n, []
             for s in range(0, n, chunk):

@@ -77,8 +77,9 @@ class Stack:
     material has Im(eps) > 0, and the superstrate is lossless.  The design density rho in [0, 1] mixes ``eps_fill`` (rho = 0) and ``eps_design``
     (rho = 1) linearly.  ``density[i, j]`` is the sample at x = i period_x / H, y = j period_y / W (first index along x), and H, W are at least
     4 * fourier_orders + 1, the harmonics the layer matrices use.  The detector samples (even counts) sit at (k + 0.5) period / samples, and each
-    well is one quadrant of the cell.  Every solve runs at the frequency (1 + rayleigh_nudge) / wavelength, which keeps the orders of the two
-    half-spaces off their Rayleigh points.
+    well is one quadrant of the cell.  ``rayleigh_nudge`` None (default) solves at the exact frequency 1 / wavelength, moved to
+    (1 + 1e-4) / wavelength only where an order of the superstrate or substrate sits on its Rayleigh point; a number solves every wavelength at
+    (1 + rayleigh_nudge) / wavelength.
 
     ``lattice_angle_deg`` is the angle between the lattice vectors a1 = (period_x, 0) and a2 = period_y (cos, sin) of an oblique lattice (60 or 120 with
     equal periods: hexagonal); ``density[i, j]`` is then the sample at (i / H) a1 + (j / W) a2, and order (m, n) adds m b1 + n b2 of the reciprocal
@@ -101,7 +102,7 @@ class Stack:
     eps_out: Permittivity = 1.0
     detector_z_um: float = 1.0
     detector_samples: tuple[int, int] = (24, 24)
-    rayleigh_nudge: float = 1.0e-4
+    rayleigh_nudge: float | None = None
     lattice_angle_deg: float = 90.0
     truncation: str = "auto"
 
@@ -428,7 +429,22 @@ class RCWAForward:
 
     def _solves(self, slot: int, solves) -> SolveGeometry:
         solves = range(len(self.solve_spec)) if solves is None else solves
-        return self._geometry_pairs([(slot, b) for b in solves], [float(self.stack.rayleigh_nudge)] * len(solves))
+        return self._geometry_pairs([(slot, b) for b in solves], [self.stack.rayleigh_nudge] * len(solves))
+
+    def permittivity_matrices(self, eps) -> tuple[torch.Tensor, torch.Tensor]:
+        """Permittivity matrices of a layer given by its permittivity map rather than a density: ``eps`` [H, W] for every wavelength, or
+        [L, H, W] one per wavelength, sampled like a density (``density_shape``), of any number of isotropic materials.  The result takes
+        the place of a density in :meth:`layer_block` and :meth:`stack_field`, with the factorization rule of the config."""
+        if self.anisotropy is not None:
+            raise ValueError("permittivity_matrices takes isotropic maps; this forward has an anisotropic material")
+        eps = torch.as_tensor(eps, device=self.device).to(self.cdt)
+        n_wl = len(self.wavelengths_nm)
+        if eps.ndim == 2:
+            eps = eps.expand(n_wl, *eps.shape)
+        if eps.ndim != 3 or eps.shape[0] != n_wl or tuple(eps.shape[1:]) != self.shape:
+            raise ValueError(f"eps must be [H, W] or [{n_wl}, H, W] with (H, W) = density_shape {self.shape}")
+        zero = torch.zeros(1, dtype=self.cdt, device=self.device)
+        return self._econv_of(eps, zero, torch.ones_like(zero))      # density = eps between 0 and 1: row l is wavelength l
 
     def layer_block(self, density: torch.Tensor, thickness_um: float, solves=None):
         """S-matrix (T, R) of a patterned layer of uniform thickness (S11 = S22 = T, S12 = S21 = R, each [b, 2N, 2N]) in a fixed
@@ -546,7 +562,7 @@ class RCWAForward:
         ok = torch.isfinite(total.detach()) & (total.detach() > 0)
         if strict and not bool(ok.all()):
             raise RuntimeError("detector-plane field power is not finite and positive: an order of the superstrate or substrate may sit on a "
-                               "Rayleigh point (Stack.rayleigh_nudge > 0 moves the frequency off it)")
+                               "Rayleigh point (Stack.rayleigh_nudge None or > 0 moves the frequency off it)")
         fractions = field / torch.where(ok, total, torch.ones_like(total))
         exo, eyo = out[:, :n], out[:, n:]
         c = g.coef[:, :, :, None]
@@ -591,7 +607,7 @@ class RCWAForward:
         e_all, einv_all = self._econv(densities)
         n_solves = len(self.solve_spec)
         pairs = [(d, b) for d in range(n_d) for b in range(n_solves)]
-        main = [float(self.stack.rayleigh_nudge)] * len(pairs)
+        main = [self.stack.rayleigh_nudge] * len(pairs)
         wells, trans = self._run(pairs, main, e_all, einv_all)
         bad = (~torch.isfinite(trans.detach())) | (trans.detach() > 1.0 + ENERGY_GUARD_EPS)
         if bool(bad.any()):

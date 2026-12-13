@@ -7,6 +7,7 @@ converged complex128 through Gamma has a relative gradient error of about 1e-3, 
 +-3e-5, checked against central differences and interpolated in wavelength (value and gradient are smooth through the cutoff;
 the two gradients differ by about 1e-4).
 """
+import dataclasses
 import math
 
 import pytest
@@ -25,10 +26,11 @@ NEIGHBOURS = {WL_P: (561.0176984444099, 561.0279928325349),          # lambda = 
 WEIGHTS = torch.tensor([[1.0], [-0.6], [0.4], [0.2]], dtype=torch.float64)
 RAY = (Ray(math.radians(5.0), math.radians(22.5), 1.0),)
 REF = REFERENCE_C128.replace(boundary="direct")
+STACK = dataclasses.replace(tiny_stack(), rayleigh_nudge=1e-4)       # the wavelengths are tuned at this frequency nudge
 
 
 def _forward(wl, config=REF, dtype=torch.complex128, cls=RCWAForward, **kw):
-    return cls(stack=tiny_stack(), rays=RAY, wavelengths_nm=(wl,), device="cpu", dtype=dtype, config=config, **kw)
+    return cls(stack=STACK, rays=RAY, wavelengths_nm=(wl,), device="cpu", dtype=dtype, config=config, **kw)
 
 
 def _value_grad(fwd, rho, weights=WEIGHTS):
@@ -112,7 +114,7 @@ def test_batch_with_one_solve_at_cutoff():
     for li, wl in enumerate((WL_P, WL_FAR)):
         vi, gi = _reference(wl, rho, w[:, li:li + 1])
         v0, g0 = v0 + vi, g0 + gi
-    mix = RCWAForward(stack=tiny_stack(), rays=RAY, wavelengths_nm=(WL_P, WL_FAR), device="cpu", dtype=torch.complex64, config=DEFAULT)
+    mix = RCWAForward(stack=STACK, rays=RAY, wavelengths_nm=(WL_P, WL_FAR), device="cpu", dtype=torch.complex64, config=DEFAULT)
     r = rho.float().detach().clone().requires_grad_(True)
     value = (mix.response(r) * w).sum()
     g1 = torch.autograd.grad(value, r)[0].to(torch.float64)
