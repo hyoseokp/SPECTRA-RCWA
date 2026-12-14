@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.4 (2026-12-15)
 
 Added
 * `spectra_rcwa.cylindrical` (experimental): one patterned layer of a lens of annular bands with n-fold rotational periodicity, by
