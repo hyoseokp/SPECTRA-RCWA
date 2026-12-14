@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Added
+* `spectra_rcwa.cylindrical` (experimental): one patterned layer of a lens of annular bands with n-fold rotational periodicity, by
+  angular Bloch classes on one sector mapped to a Cartesian window with diagonal ε′ and μ′ and radial absorbers, without an
+  eigendecomposition. `band` solves a band in radial pieces with margins and sums the classes of an oblique plane wave; Laurent's or
+  Li's rule. Complex128, no gradient.
+
 ## 1.7.3 (2026-12-13)
 
 Fixed

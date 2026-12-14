@@ -523,6 +523,50 @@ At (9, 9) a full tensor costs 3.2 times an isotropic layer, for the value and fo
 adjoint adds 15 %), and is 22 times faster than the eigendecomposition of the same matrices for the value alone. Autograd through the 4N route took
 1912 ms for value and gradient there.
 
+### Cylindrical bands (experimental)
+
+`spectra_rcwa.cylindrical` solves one patterned layer of a lens made of annular bands, each repeated `n_fold` times about the axis (a sector
+of angle 2π/`n_fold` with any pattern in r and φ). A field of angular Bloch class q holds only the orders exp(i(q + `n_fold` p)φ), so an
+incident field is split into its classes, each class is solved on one sector, and the classes are summed again. The sector is mapped to a
+Cartesian window (r, R₀φ) with ε′ = ε (r/R₀, R₀/r, r/R₀) and μ′ = (r/R₀, R₀/r, r/R₀), with absorbers (PML) at both radial edges, and goes
+through the same thin step and doublings as a Cartesian layer; the superstrate and substrate take the matrix square root of `matfun.gamma`.
+No step uses an eigendecomposition. Complex128 only, no gradient yet.
+
+```python
+import torch
+from spectra_rcwa import cylindrical as cy
+
+def eps(r, phi):                                                   # one sector: 0 <= phi < 2 pi / n_fold
+    return torch.where(torch.remainder(r[:, None], 0.4) < 0.2, 4.0, 1.0).expand(len(r), len(phi))
+
+for piece in cy.band(eps, n_fold=1024, r_in_um=650.0, r_out_um=660.0, wavelength_nm=550.0, thickness_um=0.6,
+                     eps_in=1.0, eps_out=1.46 ** 2, theta_deg=0.0, core_um=4.0, margin_um=2.0, pml_um=2.0,
+                     cell_um=0.02, ny=200, orders=(40, 24)):
+    er, ephi = piece.field(r=torch.linspace(*piece.r_core, 50), phi=torch.linspace(0, 0.01, 20))   # transmitted, below the layer
+```
+
+`band` cuts a band into radial pieces: each keeps `core_um` of radius and solves a window with `margin_um` of the true neighbours and
+`pml_um` of absorber on each side. At normal incidence two classes (q = ±1) carry the plane wave; at oblique incidence every class whose
+orders the wave reaches (|q + n p| up to k sinθ r), so a band of `n_fold` sectors costs up to `n_fold` solves per piece.
+`factorization="li"` (the default in `band`) applies the inverse rule to ε′_r across r and to ε′_φ across φ.
+
+Validation (`tests/test_cylindrical.py`, complex128):
+
+* At R₀ = 10⁷ µm without absorbers a sector is a crossed grating: the order amplitudes of `RCWAForward` for a random pattern, 20° incidence,
+  to 1e-5; the difference falls as 1/R₀ (5e-4, 5e-5, 5e-6, 5e-7 at R₀ = 10⁴ to 10⁷ µm).
+* The half-space orders in a window with absorbers have Im kz² ≥ 0. (The exact complex radius r̃ of a cylindrical PML in the metric makes the
+  inner absorber a gain medium; the metric radius here is real and goes smoothly to R₀ inside the absorbers, which also makes the window periodic.)
+* A uniform slab at 7 µm from the axis, 20° incidence: one class is multiplied by the Airy transmission of its polarisation to 1e-2 with
+  an 8 µm window; the error is the edge of the truncated incident field and falls with the window (7e-3, 1.5e-3, 1.3e-4 at 4, 8, 16 µm,
+  normal incidence).
+* `band` at 20° incidence (8 classes, two pieces of 3 µm): the field summed over the classes matches the Airy slab to 4.4e-3.
+* Rings of index 1.45 (0.3 µm, pitch 0.4 µm, chirped duty) against the cylindrical FDTD of TorchFDTD at 10 nm with an absorber near the
+  axis as in the RCWA window: 0.011 (E_r) and 0.010 (E_φ) RMS at 0.7 µm below the layer, the grid error of that FDTD.
+
+A window does not hold the axis, so light that crosses the axis is lost: a wave that a structure sends along the layer towards the axis
+does not come back out. In the ring test above this was 0.03 to 0.06 of the transmitted field at 4 to 7 µm from the axis; a band far from
+the axis, or a structure that sends little light along the layer, is affected less.
+
 ## Speed and accuracy
 
 One evaluation computes an objective on the quadrant powers `Tabs` and its gradient with respect to all 128 x 128 density values. The objective is not distributed with the package. The batch has 16 rays (NA 0.30,
