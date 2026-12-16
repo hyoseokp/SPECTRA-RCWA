@@ -21,10 +21,12 @@ keywords:
   - GPU
 preferred-citation:
   type: article
-  title: "SPECTRA-RCWA: A Spectral Propagation Engine for Coupled-Wave Theory with Recursive Admittance"
+  title: "Mode-Free Rigorous Coupled-Wave Analysis with Fast and Accurate Gradients for Inverse Design"
   authors:
     - family-names: Park
       given-names: Hyoseok
+    - family-names: Park
+      given-names: Yeonsang
   year: 2026
   journal: "arXiv preprint arXiv:2611.30305"
   doi: 10.48550/arXiv.2611.30305

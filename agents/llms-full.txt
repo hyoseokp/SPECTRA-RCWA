@@ -687,8 +687,8 @@ If you use SPECTRA-RCWA, please cite the paper, [arXiv:2611.30305](https://arxiv
 
 ```bibtex
 @misc{park2026spectrarcwa,
-  author        = {Park, Hyoseok},
-  title         = {{SPECTRA-RCWA}: A Spectral Propagation Engine for Coupled-Wave Theory with Recursive Admittance},
+  author        = {Park, Hyoseok and Park, Yeonsang},
+  title         = {Mode-Free Rigorous Coupled-Wave Analysis with Fast and Accurate Gradients for Inverse Design},
   year          = {2026},
   eprint        = {2611.30305},
   archivePrefix = {arXiv},

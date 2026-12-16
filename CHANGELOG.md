@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed
+* The citation of the paper in the README, CITATION.cff, the website and the MCP server names both authors, Hyoseok Park and Yeonsang Park,
+  and has the current title on arXiv.
+
 ## 1.7.4 (2026-12-15)
 
 Added
