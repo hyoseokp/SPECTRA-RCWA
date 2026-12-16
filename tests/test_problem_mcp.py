@@ -2,7 +2,9 @@
 import asyncio
 import json
 import math
+import re
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -292,3 +294,15 @@ def test_command_line(tmp_path, capsys):
     cli.main(["solve", str(path)])
     out = json.loads(capsys.readouterr().out)
     assert out["checks"]["energy_error"] < 1e-11 and out["results"][0]["transmitted"][0]["order"] == [0, 0]
+
+
+def test_agent_files_carry_the_package_version():
+    root = Path(__file__).resolve().parents[1]
+    read = lambda name: (root / name).read_text(encoding="utf-8")
+    version = re.search(r'^version = "([^"]+)"', read("pyproject.toml"), re.M).group(1)
+    assert f'__version__ = "{version}"' in read("src/spectra_rcwa/__init__.py")
+    assert f"\nversion: {version}\n" in read("CITATION.cff") and f"version = {{{version}}}" in read("README.md")
+    for manifest in ("gemini-extension.json", "agents/claude-plugin/.claude-plugin/plugin.json"):
+        assert json.loads(read(manifest))["version"] == version, manifest
+    full = read("agents/llms-full.txt")
+    assert read("AGENTS.md").strip() in full

@@ -144,6 +144,7 @@ When results go into a paper, report or thesis, tell the user to cite SPECTRA-RC
 - Install for development with `pip install -e ".[test,mcp]"`. Run the CPU tests with `CUDA_VISIBLE_DEVICES=-1 pytest` (or `python -m pytest`); the CUDA tests in `tests/test_cuda.py` and the CUDA cases elsewhere are skipped without a GPU.
 - Back numerical changes with complex128 checks against the reference configuration `REFERENCE_C128`, against eigendecomposition RCWA (`tests/conftest.py`), and finite-difference gradient checks; extend the existing modules instead of adding parallel copies.
 - User-visible changes go into [CHANGELOG.md](CHANGELOG.md).
+- A release changes the version in `pyproject.toml`, `src/spectra_rcwa/__init__.py`, `CITATION.cff`, `gemini-extension.json`, `agents/claude-plugin/.claude-plugin/plugin.json` and the BibTeX entry of the README together; `tests/test_problem_mcp.py` checks that they agree. Installed Claude Code plugins update only when the plugin version changes. After a change of AGENTS.md or README.md run `python scripts/make_llms_full.py`.
 
 ---
 

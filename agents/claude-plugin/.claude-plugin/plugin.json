@@ -1,6 +1,6 @@
 {
   "name": "spectra-rcwa",
-  "version": "1.0.0",
+  "version": "1.7.4",
   "description": "SPECTRA-RCWA for Claude Code: a skill for rigorous coupled-wave analysis (RCWA, Fourier modal method) of periodic photonic structures and the spectra-rcwa MCP server.",
   "author": {
     "name": "Hyoseok Park"
