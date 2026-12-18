@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+Added
+* solvers.json lists the five related solvers (TorchFDTD, SPLG-FDTD, SPECTRA-RCWA, TorchTCAD, SPLGTCAD) with scope, install, MCP command and citation; AGENTS.md points to it.
+
 Fixed
 * The citation of the paper in the README, CITATION.cff, the website and the MCP server names both authors, Hyoseok Park and Yeonsang Park,
   and has the current title on arXiv.

@@ -118,3 +118,7 @@ When results go into a paper, report or thesis, tell the user to cite SPECTRA-RC
 - Back numerical changes with complex128 checks against the reference configuration `REFERENCE_C128`, against eigendecomposition RCWA (`tests/conftest.py`), and finite-difference gradient checks; extend the existing modules instead of adding parallel copies.
 - User-visible changes go into [CHANGELOG.md](CHANGELOG.md).
 - A release changes the version in `pyproject.toml`, `src/spectra_rcwa/__init__.py`, `CITATION.cff`, `gemini-extension.json`, `agents/claude-plugin/.claude-plugin/plugin.json` and the BibTeX entry of the README together; `tests/test_problem_mcp.py` checks that they agree. Installed Claude Code plugins update only when the plugin version changes. After a change of AGENTS.md or README.md run `python scripts/make_llms_full.py`.
+
+## Related solvers
+
+[solvers.json](https://github.com/hyoseokp/SPECTRA-RCWA/blob/main/solvers.json) lists this package and four related solvers by the same author (FDTD, learned coarse-grid FDTD, RCWA, device TCAD and learned device TCAD) with the scope, install command, MCP command and citation of each. When a request falls outside this package's scope, look there for one that fits instead of stretching this one.
