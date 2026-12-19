@@ -1,6 +1,7 @@
 name: Tests
 
-# The CPU suite on Linux and macOS. CUDA tests skip themselves without a GPU and are run by hand on NVIDIA hosts.
+# The CPU suite on Linux. A manual run adds macOS, whose hosted arm64 runners often never start a queued job.
+# CUDA tests skip themselves without a GPU and are run by hand on NVIDIA hosts.
 on:
   push:
     branches: [main]
@@ -17,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
         python-version: ["3.10", "3.12"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
