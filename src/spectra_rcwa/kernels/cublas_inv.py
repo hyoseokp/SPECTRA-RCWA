@@ -4,7 +4,8 @@ No host synchronisation (the info array stays on the device).  Row-major in, row
 (column-major) and returns (A^T)^-1 = (A^-1)^T, i.e. A^-1 in row-major.
 
 The cuBLAS library is the one torch loaded.  Set ``SPECTRA_RCWA_CUBLAS`` to its path if it is not found
-automatically (torch/lib on Windows wheels, nvidia/cublas/lib on Linux wheels).
+automatically (torch/lib on Windows wheels, nvidia/cublas/lib on Linux wheels, by its name where torch uses
+the CUDA of the system, as in the containers of NVIDIA).
 """
 from __future__ import annotations
 
@@ -31,6 +32,8 @@ def _candidates():
     for d in dirs:
         for pat in ("cublas64_*.dll", "libcublas.so*"):
             yield from sorted(glob.glob(os.path.join(d, pat)))
+    major = torch.version.cuda.split(".")[0]
+    yield from (f"cublas64_{major}.dll", f"libcublas.so.{major}")
 
 
 def _cublas():
