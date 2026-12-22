@@ -66,7 +66,7 @@ def test_three_real_products(dtype, n, batch):
 def test_cusolver_route_equals_the_batched_kernels():
     """One solve takes cuSOLVER's factorisations, a batch the kernels: the same response and gradient."""
     from spectra_rcwa.kernels import single
-    fwd = tiny_forward(dtype=torch.complex64, config=DEFAULT.replace(block_from_steps=1), device="cuda")
+    fwd = tiny_forward(dtype=torch.complex64, config=DEFAULT.replace(block_from_steps=1, factors="fp32"), device="cuda")
     out = []
     for few in (lambda m: True, lambda m: False):
         with pytest.MonkeyPatch.context() as mp:

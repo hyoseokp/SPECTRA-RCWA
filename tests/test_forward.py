@@ -57,3 +57,16 @@ def test_pupil_weights():
     rays = shifted_disk_pupil(numerical_aperture=0.3, chief_ray_angle_deg=2.5, chief_ray_azimuth_deg=22.5)
     assert len(rays) == 16
     assert abs(sum(r.weight for r in rays) - math.cos(math.radians(2.5)) ** 4) < 1e-14
+
+
+def test_geometries_of_random_solves_are_dropped():
+    """Each subset of the solves has a geometry of its own.  The oldest ones go, and the results stay the same."""
+    fwd = tiny_forward()
+    n, rho = len(fwd.solve_spec), tiny_density()
+    layers = [(rho, 0.2), (rho.flip(0), 0.3)]
+    whole = fwd.stack_field(layers)
+    for seed in range(40):
+        solves = torch.randperm(n, generator=torch.Generator().manual_seed(seed))[:n // 2].tolist()
+        assert torch.allclose(fwd.stack_field(layers, solves), whole[solves], rtol=1e-12, atol=1e-14)
+        assert sum(len(g.lam_index) for g in fwd._geo_cache.values()) <= 4 * n * 3
+    assert torch.equal(fwd.stack_field(layers), whole)

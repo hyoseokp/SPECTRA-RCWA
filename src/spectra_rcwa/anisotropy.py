@@ -250,17 +250,18 @@ def _solve(fwd, e_all, einv_all, layers, ms, keep=False):
 def _m_gradient(seg, e_pl, h_pl, a_pl, b_pl, cfg):
     """-i w int lambda psi^H dz over the layer, [b, 4N, 4N]: the gradient with respect to M.  From each plane a Taylor series in M (and M^H for the
     adjoint) gives the fields on the Gauss-Legendre nodes of the half steps next to it, as for the 2N route in :mod:`spectra_rcwa.adjoint`."""
-    from .adjoint import _quadrature
+    from .adjoint import _more, _quadrature
     m = seg.m
-    order, sigma, at_nodes, w, factor = _quadrature(seg, e_pl, cfg)
     psi = torch.cat([torch.cat(pair, 1) for pair in zip(e_pl, h_pl)], -1)
     lam = torch.cat([torch.cat(pair, 1) for pair in zip(a_pl, b_pl)], -1)
     ps, ls, mh = [psi], [lam], m.mH
-    for j in range(order):
-        s = sigma / (j + 1)
+    sigma = 1j * seg.omega.to(psi.dtype)[:, None, None] * (seg.h / 2.0)
+    while _more(seg, cfg, ps, ls):
+        s = sigma / len(ps)
         psi, lam = s * matmul(m, psi), s * matmul(mh, lam)               # (i w t h / 2)^j / j! M^j psi, and with M^H for lambda
         ps.append(psi)
         ls.append(lam)
+    at_nodes, w, factor = _quadrature(seg, e_pl, cfg)
     pn, ln = at_nodes(ps), at_nodes(ls)
     return factor * matmul(ln * w, pn.mH)
 
@@ -313,6 +314,7 @@ class StackSolve(torch.autograd.Function):
 
     @staticmethod
     @once_differentiable
+    @matfun.tf32_products(False)
     def backward(ctx, g_out, g_top):
         grads = _adjoint(ctx.state, g_out, g_top, ctx.cfg)
         ctx.state = None

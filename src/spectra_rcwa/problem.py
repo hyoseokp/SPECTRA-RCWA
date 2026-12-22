@@ -715,7 +715,7 @@ def gradient(problem: dict, order=(0, 0), side: str = "T", polarisation: str = "
     grads = torch.autograd.grad(value, rhos, allow_unused=True)
     free = ["eps_design" not in layer and "eps_fill" not in layer for layer in problem["layers"]]
     grads = [g.double().cpu().numpy() if (g is not None and f) else None for g, f in zip(grads, free)]
-    out = dict(value=float(value), order=list(order), side=side, polarisation=polarisation, gradients=grads)
+    out = dict(value=float(value.detach()), order=list(order), side=side, polarisation=polarisation, gradients=grads)
     if fd_check:
         direction = [torch.tensor(g if g is not None else np.zeros(r.shape), dtype=fwd.rdt, device=fwd.device) for g, r in zip(grads, rhos)]
         norm = float(sum((d.double() ** 2).sum() for d in direction)) ** 0.5

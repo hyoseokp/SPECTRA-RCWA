@@ -1,7 +1,7 @@
 """Stack of several patterned layers (no spacers), each solved without eigendecomposition.
 
-By default the admittance goes up the stack through entire functions of each layer's A = P Q
-(:meth:`spectra_rcwa.forward.RCWAForward._through_layers`).  With the other routes every layer gets its own
+By default the fields come from entire functions of each layer's A = P Q, which carry the admittance up the stack or
+join the layers from both ends (:meth:`spectra_rcwa.forward.RCWAForward._through_layers`).  With the other routes every layer gets its own
 Gamma = (P Q)^(1/2) and E = exp(i w d Gamma) (:mod:`spectra_rcwa.matfun`) and its S-matrix in the free-space gap basis
 (:func:`spectra_rcwa.boundary.layer_smatrix`), the layers are combined top to bottom by Redheffer products and closed by the
 input / output half-space S-matrices; the vacuum gap puts real poles at guided modes of the layers, so this route is a

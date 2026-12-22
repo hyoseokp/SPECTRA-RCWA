@@ -30,6 +30,7 @@ linear-combination kernel.
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 
 import torch
 from torch.autograd.function import once_differentiable
@@ -43,6 +44,26 @@ from .kernels import single
 
 _ROT = complex(math.cos(math.pi / 4), math.sin(math.pi / 4))
 _TAIL_COEF = (1.0, -0.5, 0.375, -0.3125, 0.2734375)               # (1 + d)^(-1/2)
+# torch's setting for TF32 products, (name, on, off): once its new name was used, reading the old one raises
+_TF32 = ("fp32_precision", "tf32", "ieee") if hasattr(torch.backends.cuda.matmul, "fp32_precision") else ("allow_tf32", True, False)
+
+
+def tf32_allowed() -> bool:
+    return getattr(torch.backends.cuda.matmul, _TF32[0]) == _TF32[1]
+
+
+@contextmanager
+def tf32_products(allowed: bool):
+    """Allows or forbids TF32 products in a block, and restores the setting after it.  It is one setting for all threads of the process."""
+    before = getattr(torch.backends.cuda.matmul, _TF32[0])
+    change = (before == _TF32[1]) != allowed
+    if change:
+        setattr(torch.backends.cuda.matmul, _TF32[0], _TF32[1 if allowed else 2])
+    try:
+        yield
+    finally:
+        if change:
+            setattr(torch.backends.cuda.matmul, _TF32[0], before)
 
 
 def _poly(c, z, z2, z3, f):
@@ -155,10 +176,9 @@ class DBStep(torch.autograd.Function):
 
     @staticmethod
     @once_differentiable
+    @tf32_products(False)                                             # TF32 here costs ~1 % gradient accuracy
     def backward(ctx, gm2, gy2):
         minv, y, a, b, c, d = ctx.saved_tensors
-        prev = torch.backends.cuda.matmul.allow_tf32
-        torch.backends.cuda.matmul.allow_tf32 = False                 # TF32 here costs ~1 % gradient accuracy
         minvh = minv.mH.contiguous()
         if gy2 is None:
             gy2 = torch.zeros_like(y)
@@ -173,7 +193,6 @@ class DBStep(torch.autograd.Function):
         gminv = lincomb(parts, cs)
         v = (minvh @ gminv) @ minvh
         gm = lincomb([gm2, v], [c.conj(), -1.0])
-        torch.backends.cuda.matmul.allow_tf32 = prev
         return gm, gy, None, None, None, None
 
 
@@ -228,12 +247,10 @@ class Squarings(torch.autograd.Function):
     @staticmethod
     @once_differentiable
     def backward(ctx, g):
-        prev = torch.backends.cuda.matmul.allow_tf32
-        torch.backends.cuda.matmul.allow_tf32 = ctx.tf32_bwd
-        for ek in reversed(ctx.saved_tensors):
-            ekh = ek.mH.contiguous()
-            g = torch.baddbmm(g @ ekh, ekh, g)
-        torch.backends.cuda.matmul.allow_tf32 = prev
+        with tf32_products(ctx.tf32_bwd):
+            for ek in reversed(ctx.saved_tensors):
+                ekh = ek.mH.contiguous()
+                g = torch.baddbmm(g @ ekh, ekh, g)
         return g, None, None
 
 

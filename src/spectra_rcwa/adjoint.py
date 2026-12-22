@@ -1,4 +1,5 @@
-"""The default route through a stack, and its gradient from one adjoint field instead of a graph.
+"""The route through a stack with factors in the precision of the solve, and its gradient from one adjoint field instead of a graph.  The default where
+:mod:`spectra_rcwa.mixed` does not apply.
 
 Forward, from the output medium upwards: the admittance recursion or, for a thick layer, the S-matrix by doubling
 (:mod:`spectra_rcwa.blocks`).  The objective needs the field for two incident polarisations only, so everything the backward pass does
@@ -9,13 +10,14 @@ is a product with a few columns.  For a variation of P and Q of a layer, with e'
 where (a, b) is the adjoint field, with a = V_i^H b at the top of the stack and a + V_o^H b = dJ/d(field below) at its bottom.  The factors
 saved by the forward pass give (e, h) and (a, b) on the planes between the steps of each layer, stable in both directions, in a few products
 with two columns.  Between the planes the integrand is smooth: a short Taylor series in P and Q from each plane (order set by the size of the
-step) gives the fields on Gauss-Legendre nodes, and the integral is a low-rank sum.  With P = J + K_L E^-1 K_R and
+step and by its last terms) gives the fields on Gauss-Legendre nodes, and the integral is a low-rank sum.  With P = J + K_L E^-1 K_R and
 Q = -K_L K_R + [[0, -E_yy], [E_xx, 0]] a product with P costs a quarter of a dense product and one with Q half of it.
 
 There is no eigenvector, no square root and no division by an eigenvalue here either: an order at cutoff is not special.
 """
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass, field
 
@@ -350,6 +352,7 @@ def solve_stack(fwd, e_all, einv_all, layers, keep=False):
 
 _GAUSS: dict = {}
 ADJOINT_STEP = 2.25                                                    # half the default max_step_phase: the size of step the node counts are for
+MOST_TERMS = 64                                                        # of a Taylor series
 
 
 def _gauss(nodes):
@@ -364,40 +367,52 @@ def _gauss(nodes):
 def _order(x, tol):
     """Smallest J with x^(J + 1) / (J + 1)! at most ``tol``."""
     j, term = 0, x
-    while term > tol:
+    while term > tol and j < MOST_TERMS:
         j += 1
         term *= x / (j + 1)
     return j
 
 
+def _scale(order, *series) -> float:
+    """The x for which the last terms, of number ``order``, are x^order / order! of the first ones; ``series``: (first, last), each [batch, rows, cols]."""
+    last = torch.stack([(b.abs().amax((1, 2)) / a.abs().amax((1, 2)).clamp_min(1e-30)).amax() for a, b in series]).amax()
+    return (float(last) * math.factorial(order)) ** (1.0 / order)
+
+
+def _more(seg, cfg, *series) -> bool:
+    """Whether the Taylor series of a layer, lists of terms, need another one.  ``seg.x`` comes from the permittivities.  The matrices of a patterned metal can exceed it by far: then
+    the last terms are larger than it says, and it becomes the scale that they show."""
+    j, tol = len(series[0]) - 1, cfg.adjoint_tol if series[0][0].dtype == torch.complex64 else 1e-16
+    if 0 < j == _order(seg.x, tol):
+        seg.x = max(seg.x, _scale(j, *((s[0], s[-1]) for s in series)))
+    return j < _order(seg.x, tol)
+
+
 def _quadrature(seg, planes, cfg):
-    """Taylor order and half-step scale, evaluation at Gauss-Legendre nodes, weights and factor -i w h for one layer.
+    """Evaluation at Gauss-Legendre nodes, weights and factor -i w h for one layer, after its Taylor series (:func:`_more`).
     ``planes`` holds the field at each step boundary, one [batch, rows, cols] tensor per plane."""
     dt, device, cols = planes[0].dtype, planes[0].device, planes[0].shape[-1]
     span = cols * (len(planes) - 1)                                  # columns across all steps, before sampling at the nodes
     nodes = cfg.adjoint_nodes if dt == torch.complex64 else 16        # for a step of ADJOINT_STEP, and in proportion beyond it
     t_nodes, w_nodes = _gauss(2 * int(math.ceil(nodes * max(1.0, seg.x / ADJOINT_STEP) / 2.0)))
-    order = _order(seg.x, cfg.adjoint_tol if dt == torch.complex64 else 1e-16)
-    omega = seg.omega.to(dt)
-    sigma = 1j * omega[:, None, None] * (seg.h / 2.0)
-    factor = (-1j * omega)[:, None, None] * seg.h
-    powers = torch.as_tensor(np.stack([t_nodes ** j for j in range(order + 1)], 1), dtype=dt, device=device)
+    factor = (-1j * seg.omega.to(dt))[:, None, None] * seg.h
+    powers = torch.as_tensor(t_nodes[:, None] ** np.arange(MOST_TERMS + 1), dtype=dt, device=device)
     w = torch.as_tensor(np.tile(w_nodes, 2 * span), dtype=seg.omega.dtype, device=device)[None, None, :]
 
     def at_nodes(items):
         """Evaluate the Taylor terms below and above each plane, with the node index fastest."""
-        st = torch.stack(items, -1)
-        ev, od = st[..., 0::2] @ powers[:, 0::2].T, st[..., 1::2] @ powers[:, 1::2].T
+        st, p = torch.stack(items, -1), powers[:, :len(items)]
+        ev, od = st[..., 0::2] @ p[:, 0::2].T, st[..., 1::2] @ p[:, 1::2].T
         below, above = (ev + od)[:, :, :span], (ev - od)[:, :, cols:]     # none below the last plane, none above the first
         return torch.cat((below, above), 2).flatten(2)
 
-    return order, sigma, at_nodes, w, factor
+    return at_nodes, w, factor
 
 
 def _layer_gradient(seg, e_pl, h_pl, a_pl, b_pl, g_e, g_einv, cfg):
     """Add the integral over a layer, from its planes (each [b, 2N, 2], top to bottom), to the gradients with respect to [E_xx, E_yy(, E_xy(, E_yx))] and E^-1."""
     ops, n = seg.ops, seg.ops.n
-    order, sigma, at_nodes, w, factor = _quadrature(seg, e_pl, cfg)
+    sigma = 1j * seg.omega.to(e_pl[0].dtype)[:, None, None] * (seg.h / 2.0)
     ee, hh, aa, bb = torch.cat(e_pl, -1), torch.cat(h_pl, -1), torch.cat(a_pl, -1), torch.cat(b_pl, -1)
     es, wh, bs, wa = [ee], [], [bb], []
     einv_h, ops.exx_h, ops.eyy_h = ops.einv.mH, ops.exx.mH, ops.eyy.mH
@@ -406,11 +421,11 @@ def _layer_gradient(seg, e_pl, h_pl, a_pl, b_pl, g_e, g_einv, cfg):
     kx, ky = ops.kx, ops.ky
     if ops.fused:
         per = 2 * n * ee.shape[2]
-        for j in range(order + 1):
+        for j in itertools.count():
             w_h, w_a = S.proj_rows(hh, ky, -kx), S.proj_rows(aa, kx, ky)
             wh.append(w_h)
             wa.append(w_a)
-            if j == order:
+            if not _more(seg, cfg, es, bs):
                 break
             s = (sigma / (j + 1)).reshape(-1)
             new_e = S.lift_rows(ops.einv @ w_h, hh[:, n:], hh[:, :n], kx, ky, s, 1, -1, per)
@@ -423,14 +438,14 @@ def _layer_gradient(seg, e_pl, h_pl, a_pl, b_pl, g_e, g_einv, cfg):
             bs.append(bb)
     else:
         kxc, kyc = kx[:, :, None], ky[:, :, None]
-        for j in range(order + 1):
+        for j in itertools.count():
             h1, h2 = hh[:, :n], hh[:, n:]
             w_h = kyc * h1 - kxc * h2
             wh.append(w_h)
             a1, a2 = aa[:, :n], aa[:, n:]
             w_a = kxc * a1 + kyc * a2
             wa.append(w_a)
-            if j == order:
+            if not _more(seg, cfg, es, bs):
                 break
             s = sigma / (j + 1)
             z = ops.einv @ w_h
@@ -449,6 +464,7 @@ def _layer_gradient(seg, e_pl, h_pl, a_pl, b_pl, g_e, g_einv, cfg):
             aa = s * torch.cat((-kyc * w_b + u1, kxc * w_b - u2), 1)
             bb = new_b
             bs.append(bb)
+    at_nodes, w, factor = _quadrature(seg, e_pl, cfg)
     en, wn_h, bn, wn_a = at_nodes(es), at_nodes(wh), at_nodes(bs), at_nodes(wa)
     g_einv.index_add_(0, seg.rows, factor * ((wn_a * w) @ wn_h.mH))
     b1, b2, e1, e2 = bn[:, :n], bn[:, n:], en[:, :n], en[:, n:]
@@ -568,6 +584,7 @@ class StackSolve(torch.autograd.Function):
 
     @staticmethod
     @once_differentiable
+    @matfun.tf32_products(False)
     def backward(ctx, g_out, g_top):
         e_all, einv_all = ctx.saved_tensors
         return (*adjoint_gradient(ctx.state, g_out, g_top, e_all, einv_all, ctx.cfg), None, None, None)

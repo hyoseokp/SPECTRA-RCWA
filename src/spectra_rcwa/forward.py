@@ -16,7 +16,8 @@ With e' = i w P h and h' = i w Q e (z downward), a step h of a layer needs only 
 
 There is no eigenvector, no square root, no branch and no P^-1, so nothing is singular at an order at cutoff.  An evanescent
 order makes C and S large, so a layer is cut in steps with w h max(k) at most SolverConfig.max_step_phase; a thick layer goes through its
-S-matrix, built by doubling one step (:mod:`spectra_rcwa.blocks`), which also can be stored and reused.  The gradient comes from one
+S-matrix, built by doubling one step (:mod:`spectra_rcwa.blocks`), which also can be stored and reused.  On a GPU with tensor cores these
+matrices are made in FP16 and the fields corrected in the precision of the solve (:mod:`spectra_rcwa.mixed`).  The gradient comes from one
 adjoint field and needs no graph (:mod:`spectra_rcwa.adjoint`).  The routes through Gamma = (PQ)^(1/2) and E = exp(i w d Gamma)
 (:mod:`spectra_rcwa.matfun`, :mod:`spectra_rcwa.boundary`) are the earlier route, kept as an option and as a reference.
 """
@@ -31,7 +32,7 @@ from typing import Callable, Sequence, Union
 import numpy as np
 import torch
 
-from . import adjoint, anisotropy, blocks, lapack, matfun
+from . import adjoint, anisotropy, blocks, lapack, matfun, mixed
 from .boundary import boundary_direct, transmitted_smatrix
 from .config import DEFAULT, SolverConfig
 from .geometry import BDD, SolveGeometry, build_geometry, reciprocal, truncated_orders
@@ -221,6 +222,8 @@ class RCWAForward:
             if bool((self.eps_bg.imag < 0).any()) or bool((self.eps_design.imag < 0).any()):
                 raise ValueError("Im(eps) < 0 is gain in the exp(-i w t) convention used here; write an absorbing index as n + ik")
             pairs = list(zip(self.eps_bg.tolist(), self.eps_design.tolist()))        # wavelengths with the same permittivities share their matrices
+            values = [v for pair in pairs for v in pair]                # smallest and largest real part and largest imaginary part in the layers
+            self.eps_range = min(v.real for v in values), max(v.real for v in values), max(v.imag for v in values)
         else:
             if any(anisotropy.gain(m) for pair in mats for m in pair):
                 raise ValueError("a permittivity tensor with gain: in the exp(-i w t) convention (eps - eps^H) / 2i must be positive semidefinite")
@@ -257,6 +260,7 @@ class RCWAForward:
         self.masks = torch.stack([masks[w].to(self.rdt) for w in WELL_ORDER])
         self.area_element = (lx / sx) * (ly / sy)
         self._geo_cache: dict[tuple, SolveGeometry] = {}
+        self._slots = 1                                                  # densities or layers of one call
 
     # ------------------------------------------------------------------ geometry
     def geometry(self, indices: Sequence[int], nudges: Sequence[float]) -> SolveGeometry:
@@ -264,21 +268,29 @@ class RCWAForward:
         if key not in self._geo_cache:
             st = self.stack
             solves = [(*self.solve_spec[i], nudge) for i, nudge in zip(indices, nudges)]
-            self._geo_cache[key] = build_geometry(                     # in complex128: eps - kx^2 - ky^2 cancels near a Rayleigh point
+            self._keep(key, build_geometry(                            # in complex128: eps - kx^2 - ky^2 cancels near a Rayleigh point
                 solves, orders=self.orders, detector_samples=st.detector_samples, period=st.period_um,
                 thickness=st.thickness_um, detector_z=st.detector_z_um, device=self.device,
                 eps_in_fn=lambda wl: _eps(st.eps_in, wl), eps_out_fn=lambda wl: _eps(st.eps_out, wl), cdt=torch.complex128,
-                order_list=self.order_list, lattice_angle_deg=st.lattice_angle_deg).to(self.cdt)
+                order_list=self.order_list, lattice_angle_deg=st.lattice_angle_deg).to(self.cdt))
         return self._geo_cache[key]
+
+    def _keep(self, key, geometry: SolveGeometry):
+        """Keeps a geometry for the next calls, and drops the oldest ones where they hold more than four times the solves of a call: random subsets of the solves would fill the memory."""
+        cache = self._geo_cache
+        cache[key] = geometry
+        while len(cache) > 1 and sum(len(g.lam_index) for g in cache.values()) > 4 * len(self.solve_spec) * (self._slots + 1):
+            del cache[next(iter(cache))]
 
     def _geometry_pairs(self, pairs, nudges) -> SolveGeometry:
         """Geometry of (density slot, solve) pairs: the solve's constants, E rows offset by slot."""
         key = ("pairs", tuple(pairs), tuple(nudges))
         if key not in self._geo_cache:
+            self._slots = max(self._slots, 1 + max(d for d, _ in pairs))
             base = self.geometry([b for _, b in pairs], nudges)
             offset = torch.as_tensor([d * len(self.wavelengths_nm) for d, _ in pairs],
                                      dtype=base.lam_index.dtype, device=base.lam_index.device)
-            self._geo_cache[key] = dataclasses.replace(base, lam_index=base.lam_index + offset)
+            self._keep(key, dataclasses.replace(base, lam_index=base.lam_index + offset, mixed=None))
         return self._geo_cache[key]
 
     # ------------------------------------------------------------------ physics
@@ -409,9 +421,10 @@ class RCWAForward:
         if self.device.type == "cuda":
             if cfg.linalg_library:
                 torch.backends.cuda.preferred_linalg_library(cfg.linalg_library)
-            if self.cdt == torch.complex64 and torch.backends.cuda.matmul.allow_tf32 and not RCWAForward._tf32_warned:
+            if self.cdt == torch.complex64 and matfun.tf32_allowed() and not RCWAForward._tf32_warned:
                 RCWAForward._tf32_warned = True
-                warnings.warn("torch.backends.cuda.matmul.allow_tf32 is on: TF32 products cost this solver up to 8e-2 in the gradient", stacklevel=3)
+                warnings.warn("TF32 products are allowed (torch.backends.cuda.matmul): the solves turn them off, but what autograd does behind them costs about 3e-4 in the gradient, "
+                              "and up to 8e-2 without the handwritten backward", stacklevel=3)
         _lincomb.ENABLED = cfg.fused_kernels
 
     @staticmethod
@@ -419,6 +432,7 @@ class RCWAForward:
         """w max(k) over the solves of ``g``: per unit thickness, the largest growth rate of an evanescent order."""
         return float(((g.kx.abs() ** 2 + g.ky.abs() ** 2).amax(1).sqrt() * g.omega.abs()).max())
 
+    @matfun.tf32_products(False)
     def _layer_block(self, e_all, einv_all, g: SolveGeometry, thickness: float):
         if self.anisotropy == "full":
             return anisotropy.layer_block(self, e_all, einv_all, g, thickness)
@@ -443,7 +457,10 @@ class RCWAForward:
         if eps.ndim != 3 or eps.shape[0] != n_wl or tuple(eps.shape[1:]) != self.shape:
             raise ValueError(f"eps must be [H, W] or [{n_wl}, H, W] with (H, W) = density_shape {self.shape}")
         zero = torch.zeros(1, dtype=self.cdt, device=self.device)
-        return self._econv_of(eps, zero, torch.ones_like(zero))      # density = eps between 0 and 1: row l is wavelength l
+        e, einv = self._econv_of(eps, zero, torch.ones_like(zero))   # density = eps between 0 and 1: row l is wavelength l
+        x = eps.detach()
+        e.eps_range = tuple(torch.stack((*x.real.aminmax(), x.imag.max())).tolist())
+        return e, einv
 
     def layer_block(self, density: torch.Tensor, thickness_um: float, solves=None):
         """S-matrix (T, R) of a patterned layer of uniform thickness (S11 = S22 = T, S12 = S21 = R, each [b, 2N, 2N]) in a fixed
@@ -479,7 +496,8 @@ class RCWAForward:
                 slot += 1
             else:
                 items.append((self._solves(0, solves), tuple(x)))
-        return self._through_layers(e_all, einv_all, items, return_top)
+        ranges = [d[0].eps_range for d in densities if isinstance(d, tuple) and hasattr(d[0], "eps_range")]
+        return self._through_layers(e_all, einv_all, items, return_top, ranges and [f(r) for f, r in zip((min, max, max), zip(self.eps_range, *ranges))])
 
     def efficiencies(self, layers, solves=None):
         """(T, R), each [b, N, 2]: the power in every diffraction order of the substrate and of the superstrate over the incident power, for the
@@ -509,17 +527,22 @@ class RCWAForward:
     def _hand_adjoint(self) -> bool:
         return self.config.handwritten_backward
 
-    def _through_layers(self, e_all, einv_all, layers, return_top: bool = False):
+    @matfun.tf32_products(False)                                      # they cost about 1e-2, and leave errors in a defect that no correction removes
+    def _through_layers(self, e_all, einv_all, layers, return_top: bool = False, eps_range=None):
         """Field at the bottom of a stack for both polarisations, [b, 2N, 2]; with return_top also at its top.  ``layers`` = [(geometry,
         thickness or a stored layer_block)], top first, the geometries differing in the row of the permittivity matrices only (see the top
-        of this module).  On a stored block that needs a gradient, autograd goes through the whole stack."""
+        of this module).  On a stored block that needs a gradient, autograd goes through the whole stack.  ``eps_range``: of the permittivities
+        in the layers, if it is not that of the materials."""
         if self.anisotropy == "full" or any(isinstance(layer, tuple) and len(layer) == 4 for _, layer in layers):
             out, top = anisotropy.solve_stack(self, e_all, einv_all, layers)
             return (out, top) if return_top else out
         stored = [x for _, layer in layers if isinstance(layer, tuple) for x in layer]
         if self._hand_adjoint() and e_all is not None and not any(torch.is_tensor(x) and x.requires_grad for x in stored):
             keep = torch.is_grad_enabled() and (e_all.requires_grad or einv_all.requires_grad)
-            out, top = adjoint.StackSolve.apply(e_all, einv_all, self, layers, keep)
+            if mixed.fits(self, e_all, layers, keep):
+                out, top = mixed.StackSolve.apply(e_all, einv_all, self, layers, keep, eps_range or self.eps_range)
+            else:
+                out, top = adjoint.StackSolve.apply(e_all, einv_all, self, layers, keep)
         else:
             out, top, _ = adjoint.solve_stack(self, e_all, einv_all, layers)
         return (out, top) if return_top else out
@@ -675,18 +698,14 @@ def value_and_grad(forward: RCWAForward, density: torch.Tensor, objective: Calla
 
     ``objective`` maps Tabs [4, L] (float64) to a scalar.  With ``objective_on_cpu`` the small table is moved to
     the host first (a 4 x L objective is latency-bound on a GPU).  With ``tf32_backward`` the backward pass runs
-    with TF32 matmuls allowed, except the Denman-Beavers steps, whose backward always runs in full FP32.  None: only on
-    the "direct" route of one layer; on the default route TF32 costs far more gradient accuracy than time, in every stage.
+    with TF32 matmuls allowed, except the Denman-Beavers steps and the adjoint field of the default route, which always run in full FP32: there
+    TF32 costs far more gradient accuracy than time, in every stage.  None: only on the "direct" route of one layer.
     Returns (tabs, value, grad).
     """
     rdt = torch.float64 if forward.cdt == torch.complex128 else torch.float32
     rho = density.to(device=forward.device, dtype=rdt).detach().clone().requires_grad_(True)
     tabs = forward.response(rho)
     obj = objective(tabs.cpu() if objective_on_cpu else tabs)
-    prev = torch.backends.cuda.matmul.allow_tf32
-    torch.backends.cuda.matmul.allow_tf32 = forward._tf32_backward() if tf32_backward is None else tf32_backward
-    try:
+    with matfun.tf32_products(forward._tf32_backward() if tf32_backward is None else tf32_backward):
         obj.backward()
-    finally:
-        torch.backends.cuda.matmul.allow_tf32 = prev
-    return tabs.detach(), float(obj), rho.grad.detach()
+    return tabs.detach(), float(obj.detach()), rho.grad.detach()

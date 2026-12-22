@@ -149,6 +149,7 @@ class SolveGeometry:
     thickness: float
     orders: tuple[int, int]
     complex_frequency: bool = False  # kx, ky complex: solved at a complex frequency
+    mixed: object = None         # tables of spectra_rcwa.mixed, made when they are first needed
 
     def k_transverse(self):
         """(kx, ky) for the layer matrices: real at a real frequency, complex at a complex one."""
@@ -161,6 +162,14 @@ class SolveGeometry:
                 return BDD(cast(v.a), cast(v.b), cast(v.c), cast(v.d))
             return v.to(cdt) if torch.is_tensor(v) and v.is_complex() else v
         return dataclasses.replace(self, **{f.name: cast(getattr(self, f.name)) for f in dataclasses.fields(self)})
+
+    def select(self, solves) -> "SolveGeometry":
+        """The constants of some of the solves."""
+        def pick(v):
+            if isinstance(v, BDD):
+                return BDD(pick(v.a), pick(v.b), pick(v.c), pick(v.d))
+            return v[solves.to(v.device)] if torch.is_tensor(v) else v                    # nudge is on the CPU
+        return dataclasses.replace(self, mixed=None, **{f.name: pick(getattr(self, f.name)) for f in dataclasses.fields(self) if f.name != "mixed"})
 
 
 def build_geometry(solves, *, orders, detector_samples, period, thickness, detector_z, device,

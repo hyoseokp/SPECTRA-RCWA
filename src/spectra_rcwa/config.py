@@ -1,7 +1,7 @@
 """Solver configuration.
 
-The defaults (DEFAULT) are the configuration used for all benchmarks: complex64 with a value
-error below 1e-5.
+The defaults (DEFAULT) are the configuration of the benchmarks unless they name another one: in
+complex64 the value error is below 1e-5.
 """
 from __future__ import annotations
 
@@ -47,6 +47,10 @@ class SolverConfig:
         block_step_phase:    the limit on w h max(k) of the thin step of that S-matrix.
         adjoint_nodes, adjoint_tol: "entire", complex64: Gauss-Legendre nodes (even) per step of a layer with w h max(k, |eps|^(1/2)) up to 4.5 (in proportion beyond it), and the size of the first
                              term left out of the Taylor series between the planes, for the gradient (:mod:`spectra_rcwa.adjoint`).
+        factors:             "entire", on a GPU with tensor cores (Ampere or newer), isotropic layers at a real frequency: "auto" (default) factorises in FP16 and corrects the
+                             field with its defect in FP32, or in FP64 for complex128 (:mod:`spectra_rcwa.mixed`), except for small problems and thick layers, which take less time without;
+                             "fp16": at any size and thickness; "fp32": factors in the precision of the solve.  With FP16 factors the steps, series and nodes follow from the layer, and
+                             max_step_phase to adjoint_tol above, the inverses and fused_kernels below have no effect.
     CUDA / complex64 implementation choices (ignored on CPU or for complex128):
         first_inverse:       "pivlu" (in-house sync-free pivoted LU) or "torch" (torch.linalg.inv).
         block_inverse_from:  DB iterations k >= this use the unpivoted block-recursive inverse
@@ -79,6 +83,7 @@ class SolverConfig:
     block_step_phase: float = 6.5
     adjoint_nodes: int = 6
     adjoint_tol: float = 1e-5
+    factors: str = "auto"
     first_inverse: str = "pivlu"
     block_inverse_from: int = 1
     boundary_inverse: str = "pivlu"
@@ -105,6 +110,8 @@ class SolverConfig:
             raise ValueError("factorization must be 'auto', 'li', 'laurent' or 'normal'")
         if self.boundary not in ("entire", "direct", "smatrix"):
             raise ValueError("boundary must be 'entire', 'direct' or 'smatrix'")
+        if self.factors not in ("auto", "fp16", "fp32"):
+            raise ValueError("factors must be 'auto', 'fp16' or 'fp32'")
         if self.first_inverse not in ("pivlu", "torch"):
             raise ValueError("first_inverse must be 'pivlu' or 'torch'")
         if self.boundary_inverse not in ("block", "pivlu", "torch"):

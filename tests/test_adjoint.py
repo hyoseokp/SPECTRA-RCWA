@@ -1,4 +1,5 @@
 """The gradient from the adjoint field against autograd through the same forward pass, P, Q by structure against dense, and mirror copies of a design."""
+import dataclasses
 import math
 
 import pytest
@@ -42,6 +43,19 @@ def test_adjoint_complex64(name, cfg, kw, rho):
     _, g0 = _grad(_make(cfg.replace(handwritten_backward=False), torch.complex128, **kw), rho)
     _, g1 = _grad(_make(cfg, torch.complex64, **kw), rho)
     assert rel(g1, g0) < 2e-4
+
+
+@pytest.mark.parametrize("eps", [-2.0, -1.3 + 0.01j])
+def test_gradient_of_a_metal_grating(eps):
+    """The spectrum of a patterned metal exceeds what its permittivities tell by far: the Taylor series of the gradient grow until their last terms are small."""
+    stack = dataclasses.replace(tiny_stack(), eps_design=eps, eps_out=1.0, period_um=(0.7, 0.7), density_shape=(24, 1), fourier_orders=(1, 0))
+    ridge = torch.zeros(24, 1, dtype=torch.float64).index_fill_(0, torch.arange(13), 1.0)
+    grads = []
+    for cfg in (DEFAULT, DEFAULT.replace(handwritten_backward=False)):
+        fwd = RCWAForward(stack=stack, rays=(Ray(0.0, 0.0, 1.0),), wavelengths_nm=(600.0,), device="cpu", dtype=torch.complex128, config=cfg)
+        rho = ridge.clone().requires_grad_(True)
+        grads.append(torch.autograd.grad((fwd.stack_field([(rho, 0.1)]).abs() ** 2).sum(), rho)[0])
+    assert rel(grads[0], grads[1]) < 1e-9
 
 
 @pytest.mark.parametrize("cfg", [RECURSION, BLOCK], ids=["recursion", "block"])
@@ -171,7 +185,7 @@ def test_lu_solves_against_torch():
 @pytest.mark.parametrize("name,cfg,kw,rho", CASES, ids=[c[0] for c in CASES])
 def test_adjoint_on_the_gpu(name, cfg, kw, rho):
     v0, g0 = _grad(_make(cfg.replace(handwritten_backward=False), torch.complex128, **kw), rho)
-    v1, g1 = _grad(_make(cfg, torch.complex64, device="cuda", **kw), rho)
+    v1, g1 = _grad(_make(cfg.replace(factors="fp32"), torch.complex64, device="cuda", **kw), rho)
     assert abs(v1 - v0) < 2e-5 * abs(v0) and rel(g1, g0) < 3e-3
 
 
