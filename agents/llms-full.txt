@@ -2,7 +2,7 @@
 
 > Open-source (MIT) solver for periodic layered structures by rigorous coupled-wave analysis (RCWA, Fourier modal method, FMM) without eigendecomposition, in PyTorch. Batched on a GPU or run on the CPU, with adjoint gradients for inverse design of diffraction gratings, metagratings, metasurfaces, photonic-crystal slabs, thin films and colour routers. Command line and MCP server for AI agents. Lengths in micrometres, wavelengths in nanometres. Install with `pip install spectra-rcwa`.
 
-SPECTRA-RCWA computes the power in every transmitted and reflected diffraction order for p and s incidence, fields, and the gradient of any objective with respect to every pattern value, for many wavelengths and incidence directions in one batch. Thick layers need no slicing setting, and gradients stay right at the cutoff of an order. On an RTX 5090, 144 solves with 578 x 578 layer matrices give value and gradient in 0.19 s for a 0.25 µm layer and 0.24 s for 0.8 µm, the latter about 2,500 times faster than S4 on 12 CPU cores (value) and 212 times faster than torcwa on the same GPU. Scope: rectangular and oblique (hexagonal) lattices, each layer a pattern of two non-magnetic materials, isotropic or anisotropic (3 x 3 permittivity tensors), Laurent rule (metals converge slowly in the orders).
+SPECTRA-RCWA computes the power in every transmitted and reflected diffraction order for p and s incidence, fields, and the gradient of any objective with respect to every pattern value, for many wavelengths and incidence directions in one batch. Thick layers need no slicing setting, and gradients stay right at the cutoff of an order. On a GH200, 144 solves with 578 x 578 layer matrices give value and gradient in 66 ms for a 0.25 µm layer and 0.10 s for 0.8 µm, the latter about 830 times faster than S4 on the 72 cores of its CPU (value) and 1,180 times faster than torcwa (each polarisation solved separately) on the same GPU. Scope: rectangular and oblique (hexagonal) lattices, each layer a pattern of two non-magnetic materials, isotropic or anisotropic (3 x 3 permittivity tensors), Li's inverse rule for 1D gratings and by default Laurent's rule for crossed ones (metals converge slowly in the orders).
 
 ## Start here
 
@@ -40,10 +40,10 @@ Good fits:
 
 Not a fit, or check first:
 
-- Each layer mixes two non-magnetic materials linearly through a density in [0, 1], each isotropic or a 3 x 3 permittivity tensor. In-plane anisotropy (no xz, yz parts: diagonal tensors, tensors turned about z) costs about as much as isotropic and has the adjoint gradient; a full tensor (optic axis out of the plane) takes 4N matrices instead of 2N, about 3 times the time, also with the adjoint gradient. The superstrate and substrate are isotropic. A crossed anisotropic grating uses the Laurent rule only. Magnetic or graded-index (more than two materials in one layer) patterns are out of scope. A layer of other materials than the rest of the stack is possible as a stored block (no gradient through it); the MCP problem format does this with per-layer `eps_design` / `eps_fill`.
+- Each layer mixes two non-magnetic materials linearly through a density in [0, 1], each isotropic or a 3 x 3 permittivity tensor. In-plane anisotropy (no xz, yz parts: diagonal tensors, tensors turned about z) costs 1.1 to 1.2 times as much as isotropic with FP32 factors from 450 x 450 matrices on and has the adjoint gradient; a full tensor (optic axis out of the plane) takes 4N matrices instead of 2N, about twice that time, also with the adjoint gradient. FP16 factors (see Precision) are for isotropic layers only. The superstrate and substrate are isotropic. A crossed anisotropic grating uses the Laurent rule only. Magnetic patterns are out of scope. A layer of more than two isotropic materials, or of other materials than the rest of the stack, takes its permittivity map through `fwd.permittivity_matrices(eps)` (Python only, see Multilayer); the MCP problem format takes a layer of two other materials with per-layer `eps_design` / `eps_fill`, as a stored block without a gradient.
 - Lattices with vectors a1 = (Λx, 0) and a2 = Λy (cos γ, sin γ): rectangular by default, oblique with `lattice_angle_deg` γ (60 or 120 and equal periods: hexagonal). An oblique lattice needs orders along both vectors, keeps a circle of orders (`truncation`), has no Li rule, and has efficiencies and gradients but no detector wells.
 - A 1D grating (`fourier_orders` [M, 0] or [0, N]) uses Li's inverse rule, so TE and TM converge alike. A crossed grating uses the Laurent rule by default; `factorization="normal"` (in a problem or `SolverConfig`) needs far fewer orders for smooth shapes of high index (a silicon pillar: 226 x 226 matrices have less error than Laurent's 3586 x 3586), so try it first there and compare both with `convergence_in_orders`; "li" switches to Li's rules. With Laurent: metals and other high-contrast patterns converge slowly in the orders. Check convergence and say so.
-- Non-periodic devices (a finite lens, a waveguide circuit) need a full-wave solver such as FDTD; a large-area lens can only be approximated cell by cell.
+- Non-periodic devices (a finite lens, a waveguide circuit) need a full-wave solver such as FDTD; a large-area lens can only be approximated cell by cell, or band by band with `spectra_rcwa.cylindrical` if it consists of annular bands (experimental, no gradient; see the README).
 
 ## Install
 
@@ -53,7 +53,7 @@ pip install "spectra-rcwa[mcp]"       # adds the MCP server
 spectra-rcwa info                     # version, torch, GPU, examples, conventions
 ```
 
-Install a CUDA build of PyTorch first for GPU runs. Single precision on CUDA uses NVRTC kernels compiled through `torch.cuda._compile_kernel` and needs torch >= 2.8; no CUDA toolkit is needed. The CPU and double precision run on plain torch.
+Install a CUDA build of PyTorch first for GPU runs. Single precision on CUDA and FP16 factors use NVRTC kernels compiled through `torch.cuda._compile_kernel` and need torch >= 2.8; no CUDA toolkit is needed. FP16 factors also need a GPU of compute capability 8.0 or newer (RTX 30 series, A100 and later); older GPUs do without them. The CPU, and double precision with FP64 factors, run on plain torch.
 
 ## Conventions
 
@@ -106,11 +106,11 @@ T[0, 21, 0].backward()                                   # +1 order, p; rho.grad
 
 - **Efficiencies of a single patterned layer**: `fwd.efficiencies([(density, thickness_um)])`. `stack.thickness_um` is used only by `response`.
 - **Several wavelengths and directions**: pass them all to one `RCWAForward` (`wavelengths_nm=[...]`, `rays=[Ray(...), ...]`); they are solved as one batch. `Ray.weight` matters only for `response`. A `Ray` angle is given in a reference medium of index `reference_index` (default 1) and refracted into the superstrate, so set `reference_index` to the superstrate index to give the angle inside it.
-- **Multilayer**: `fwd.efficiencies([(rho_a, d_a), (rho_b, d_b), ...])`, top first; all patterned layers share `eps_design` and `eps_fill`. A uniform layer of any permittivity is `fwd.uniform_block(eps, d)` in the list (closed form per order, no gradient with respect to it). A patterned layer of other materials: `(fwd.permittivity_matrices(eps), d)` with `eps` its permittivity map `[H, W]` (or `[wavelengths, H, W]`) of any number of isotropic materials, or a stored `fwd.layer_block(fwd.permittivity_matrices(eps), d)`. A stored block can be reused as long as that layer does not change. `MultiLayerForward` gives the detector quadrant powers of a stack.
+- **Multilayer**: `fwd.efficiencies([(rho_a, d_a), (rho_b, d_b), ...])`, top first; all patterned layers share `eps_design` and `eps_fill`. A uniform layer of any permittivity is `fwd.uniform_block(eps, d)` in the list (closed form per order, no gradient with respect to it). A patterned layer of other materials: `(fwd.permittivity_matrices(eps), d)` with `eps` its permittivity map `[H, W]` (or `[wavelengths, H, W]`) of any number of isotropic materials, or a stored `fwd.layer_block(fwd.permittivity_matrices(eps), d)`. A stored block can be reused as long as that layer does not change. A stack with a stored block or a `uniform_block` is solved without FP16 factors. `MultiLayerForward` gives the detector quadrant powers of a stack.
 - **Anisotropic materials**: pass a 3 x 3 array (or a callable of the wavelength in µm returning one) as `eps_design` / `eps_fill`; in a problem `{"tensor": [[...]]}`, `{"diagonal": [...]}` or `{"uniaxial": {"n_o", "n_e", "axis"}}` (example `anisotropic_grating`). Validate as for isotropic stacks: energy for lossless (Hermitian) tensors and convergence in the orders.
-- **Thick layers**: nothing to set. A layer is cut in steps with ωh max(k) ≤ 4.5, and from 5 steps on goes through its S-matrix by doubling.
+- **Thick layers**: nothing to set. The number of steps follows from the thickness, the largest k of the orders and the permittivities, and a thick layer goes through its S-matrix by doubling.
 - **Gradients**: make the density `requires_grad_()`, compute any scalar from T and R (or Tabs from `response`), call `backward()`. The gradient comes from one adjoint field, not from a graph of the solve. `value_and_grad(fwd, density, objective)` does this for `response`. In a loop, drop the outputs of the previous evaluation before the next forward pass, or two sets of factors are held in memory.
-- **Precision**: `dtype=torch.complex128` for reference values and for finite-difference checks (energy error about 1e-12); `torch.complex64` on a GPU for speed (efficiency and gradient errors about 1e-6 to 1e-5). Keep `torch.backends.cuda.matmul.allow_tf32` off (torch's default): TF32 costs up to 8e-2 in the gradient.
+- **Precision**: `dtype=torch.complex128` for reference values and for finite-difference checks (energy error about 1e-12); `torch.complex64` on a GPU for speed (efficiency and gradient errors about 1e-6 to 1e-5). On a GPU, isotropic layers at a real frequency are factorised in FP16 on the tensor cores and the fields corrected in the precision of the solve, with about the accuracy of factors in that precision; small problems without a gradient (in complex128 on a data-centre GPU also with one) and thick layers, which take less time with factors in the precision of the solve, and solves that do not converge get those without a setting. `config=SolverConfig(factors="fp32")` keeps the factors of every problem in the precision of the solve; so does a changed option for its steps, series or inverses (`max_step_phase` and others, listed in the README). `factors="fp16"` takes FP16 factors wherever they apply, at any size and thickness, and otherwise the others, without an error (Python only; problems run with the default, `"auto"`). In complex128 FP16 factors are 3.7 times faster than FP64 factors for the value and 2.3 times for value and gradient on a GH200. The solves of the default route turn TF32 products off; if `torch.backends.cuda.matmul` allows them (NVIDIA's containers do), what `backward()` computes behind a solve still costs 2e-4 to 7e-4 in the gradient, so turn them off.
 - **Size**: the layer matrices are 2(2M + 1)(2N + 1) square. On a CPU, sizes up to a few hundred take milliseconds to seconds per solve; above about 1000, use a GPU. `chunk=` bounds the solves per batch when GPU memory is short.
 
 ## Validate before quoting numbers
@@ -127,7 +127,7 @@ T[0, 21, 0].backward()                                   # +1 order, p; rho.grad
 - Im ε < 0 is gain in this convention and is rejected; a lossy superstrate is rejected.
 - `fourier_orders=(M, 0)` with a 2D pattern ignores the pattern's y variation only if the density is constant along y; give a 1D grating `density_shape=(H, 1)`.
 - One GPU per process: the kernels belong to the current CUDA device. Select it with `CUDA_VISIBLE_DEVICES`.
-- On CUDA the solver selects MAGMA for the process (`SolverConfig.linalg_library`; an empty string leaves the setting alone); its own inverses and LU factorisations run in cuSOLVER or in the kernels of the package.
+- On CUDA the solver selects MAGMA for the process (`SolverConfig.linalg_library`; an empty string leaves the setting alone); its own inverses and LU factorisations run in cuSOLVER or in the kernels of the package, and in MAGMA for more than 4 complex128 matrices at once.
 - `RCWAForward` is the general forward model. Use `efficiencies` for power per order, `amplitudes` for complex amplitudes and `stack_field` for the tangential electric field. `response` and `responses` return detector quadrant powers (`Tabs`) for one or more patterns.
 
 ## Tools for agents (MCP)
@@ -140,7 +140,7 @@ When results go into a paper, report or thesis, tell the user to cite SPECTRA-RC
 
 ## Changing the code
 
-- Layout: `src/spectra_rcwa/` (`forward.py` the batched solve and the public class, `anisotropy.py` permittivity tensors and the 4N route, `multilayer.py`, `adjoint.py` the adjoint field, `blocks.py` S-matrix doubling, `matfun.py` matrix functions, `kernels/` NVRTC kernels, `problem.py` JSON problems, `mcp_server.py`, `cli.py`), `tests/`, `benchmarks/`, `examples/`, `scripts/`.
+- Layout: `src/spectra_rcwa/` (`forward.py` the batched solve and the public class, `anisotropy.py` permittivity tensors and the 4N route, `multilayer.py`, `mixed.py` the route with FP16 factors, `adjoint.py` the route without them and its adjoint field, `blocks.py` S-matrix doubling, `matfun.py` matrix functions, `kernels/` NVRTC kernels, `problem.py` JSON problems, `mcp_server.py`, `cli.py`), `tests/`, `benchmarks/`, `examples/`, `scripts/`.
 - Install for development with `pip install -e ".[test,mcp]"`. Run the CPU tests with `CUDA_VISIBLE_DEVICES=-1 pytest` (or `python -m pytest`); the CUDA tests in `tests/test_cuda.py` and the CUDA cases elsewhere are skipped without a GPU.
 - Back numerical changes with complex128 checks against the reference configuration `REFERENCE_C128`, against eigendecomposition RCWA (`tests/conftest.py`), and finite-difference gradient checks; extend the existing modules instead of adding parallel copies.
 - User-visible changes go into [CHANGELOG.md](CHANGELOG.md).
@@ -161,30 +161,30 @@ When results go into a paper, report or thesis, tell the user to cite SPECTRA-RC
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/hyoseokp/spectra-rcwa/blob/main/LICENSE)
 [![arXiv](https://img.shields.io/badge/arXiv-2611.30305-b31b1b.svg)](https://arxiv.org/abs/2611.30305)
 
-**Eigendecomposition-free, GPU-batched RCWA with adjoint gradients: 144 solves with gradients in 0.19 s on one RTX 5090, at least 38 times faster than the other GPU RCWA codes we tested.**
+**Eigendecomposition-free, GPU-batched RCWA with adjoint gradients: 144 solves with gradients in 66 ms on one GH200, at least 63 times faster than the other GPU RCWA codes we tested.**
 
 ![Figure 1](https://raw.githubusercontent.com/hyoseokp/spectra-rcwa/main/docs/figures/fig1_concept.png)
 
-**Figure 1: SPECTRA-RCWA advances all solves of an objective as one batch of matrix products.** (a) One step across a layer of thickness d carries the tangential fields e (green) and h (red) from z = d to z = 0 by exp(−iωdM). SPECTRA-RCWA builds this step from matrix products alone: the layer matrix A = PQ, its powers, and the power series C, S and G, where the even part cos(ωdM) fills the diagonal blocks and the odd part −i sin(ωdM) the off-diagonal ones. Working on A (2N x 2N) instead of M (4N x 4N) makes each product 8 times cheaper and storage 4 times smaller. Bottom: at a cutoff, where an eigenvalue ν of A is zero, the square root used by modal RCWA has no derivative (dashed line: imaginary part), whereas cos(ωdν^(1/2)) remains smooth. (b) Modal RCWA diagonalises the layer matrices of one solve at a time, which keeps few GPU cores busy, and repeats this for the B solves of an objective (wavelengths, angles, polarisations). SPECTRA-RCWA sends all B solves as one batch of matrix products, which occupies the whole GPU, and returns their values and, from one adjoint field, the gradient. Bars: time of one objective (schematic). The factors are those of the paper's imaging objective (value and gradient, same GPU): 42 times faster than a batched modal solver that diagonalises 48 solves at a time, 212 times faster than torcwa, which runs one solve at a time; forward evaluation is about 2500 times faster than S4 on 12 CPU cores.
+**Figure 1: SPECTRA-RCWA advances all solves of an objective as one batch of matrix products.** (a) One step across a layer of thickness d carries the tangential fields e (green) and h (red) from z = d to z = 0 by exp(−iωdM). SPECTRA-RCWA builds this step from matrix products alone: the layer matrix A = PQ, its powers, and the power series C, S and G, where the even part cos(ωdM) fills the diagonal blocks and the odd part −i sin(ωdM) the off-diagonal ones. Working on A (2N x 2N) instead of M (4N x 4N) makes each product 8 times cheaper and storage 4 times smaller. Bottom: at a cutoff, where an eigenvalue ν of A is zero, the square root used by modal RCWA has no derivative (dashed line: imaginary part), whereas cos(ωdν^(1/2)) remains smooth. (b) Modal RCWA diagonalises the layer matrices of one solve at a time, which keeps few GPU cores busy, and repeats this for the B solves of an objective (wavelengths, angles, polarisations). SPECTRA-RCWA sends all B solves as one batch of matrix products, which occupies the whole GPU, and returns their values and, from one adjoint field, the gradient. Bars: time of one objective (schematic). The factors are those of the paper's imaging objective on one GH200 (value and gradient): 518 times faster than a batched modal solver that gives the layer matrices of all solves to one call of the eigensolver, 1,180 times faster than torcwa, which runs one solve for one polarisation at a time; forward evaluation is about 830 times faster than S4 on the 72 cores of the Grace CPU.
 
 ![Speed comparison](https://raw.githubusercontent.com/hyoseokp/spectra-rcwa/main/docs/figures/speed_comparison.png)
 
-**Figure 2: Time for 144 solves (9 wavelengths x 16 incidence directions, both polarisations, (8, 8) orders, 578 x 578 layer matrices) of a 0.25 µm freeform layer, one RTX 5090.** (a) Value only. (b) Value and gradient with respect to all 64 x 64 pattern values. Ratios are against SPECTRA-RCWA on the same problem. S4 was measured on a problem of the same size (0.8 µm layer, 128 x 128 values) on 12 CPU cores; its ratio uses SPECTRA-RCWA's value time there (0.21 s). Meent on JAX and the CPU codes were timed on another machine (see the table). Drawn by `scripts/make_speed_bar.py` from `benchmarks/results/`.
+**Figure 2: Time for 144 solves (9 wavelengths x 16 incidence directions, both polarisations, (8, 8) orders, 578 x 578 layer matrices) of a 0.25 µm freeform layer, one GH200.** (a) Value only. (b) Value and gradient with respect to all 64 x 64 pattern values. Ratios are against SPECTRA-RCWA on the same problem. S4 was measured on a problem of the same size (0.8 µm layer, 128 x 128 binary values) on the 72 cores of the Grace CPU; its ratio uses SPECTRA-RCWA's value time there (71 ms). Light grey: codes on the CPU. Drawn by `scripts/make_speed_bar.py` from `benchmarks/results/`.
 
 | code | device, precision | value (s) | value + gradient (s) | max error of T00 | peak memory (GiB) |
 |---|---|---|---|---|---|
-| **SPECTRA-RCWA 1.6.2** | RTX 5090, complex64 | **0.17** | **0.19** | 2.2e-6 | 6.1 |
-| TorchRDIT 0.2.0 | RTX 5090, complex64 | 2.0 | 7.4 | 8.4e-6 † | 18.9 |
-| fmmax 1.7.1 (FFT formulation) | RTX 5090, complex64 | 8.1 | 8.3 | 1.1e-3 ‡ | 10.9 |
-| torcwa 0.1.4.2 | RTX 5090, complex64 | 11.9 | 13.0 | 1.7e-5 | 2.0 |
-| Meent 0.13.2 (torch) | RTX 5090, complex128 | 50 * | 63 * | 5.7e-3 § | 4.7 |
-| Meent 0.13.2 (JAX) | RTX 5090, complex128 | 118 * ¶ | 246 * ¶ | 1.4e-3 § | 0.1 |
-| grcwa 0.1.2 | CPU, 4 threads, complex128 | 217 * ¶ | 1591 * ¶ | 2.8e-10 | 7.1 (host) |
-| inkstone 0.3.15 | CPU, 4 threads, complex128 | 253 * ¶ | no gradient | 1.9e-2 § | 1.0 (host) |
-| rcwa 1.0.48 | CPU, 4 threads, complex128 | 517 * ¶ | no gradient | 2.8e-10 | 1.7 (host) |
-| S4 | i7-12700, 12 processes | 529 (other problem, see Figure 2) | no gradient | | |
+| **SPECTRA-RCWA 1.8.0** | GH200, complex64 | **0.047** | **0.066** | 6.8e-7 | 2.9 |
+| TorchRDIT 0.2.0 | GH200, complex64 | 1.4 | 5.0 | 1.2e-5 † | 37.8 |
+| fmmax 1.7.1 (FFT formulation) | GH200, complex64 | 9.8 | 10 | 1.3e-3 ‡ | 10.9 |
+| torcwa 0.1.4.2 | GH200, complex64 | 57 | 59 | 2.3e-5 | 2.1 |
+| Meent 0.13.2 (torch) | GH200, complex128 | 58 * | 60 * | 1.4e-3 § | 4.8 |
+| Meent 0.13.2 (JAX) | GH200, complex128 | 99 * | 222 * | 1.4e-3 § | 0.1 |
+| grcwa 0.1.2 | Grace CPU, complex128 | 13 | 47 | 2.8e-10 | 38.1 (host) |
+| inkstone 0.3.15 | Grace CPU, complex128 | 15 | no gradient | 1.9e-2 § | 33.0 (host) |
+| rcwa 1.0.48 | Grace CPU, complex128 | 33 | no gradient | 2.8e-10 | 32.0 (host) |
+| S4 | Grace CPU, 72 processes | 59 (other problem, see Figure 2) | no gradient | | |
 
-Error: largest absolute error of the zeroth-order transmission (average of two orthogonal polarisations) over the 144 solves, against a converged complex128 eigendecomposition solution with the Laurent rule and rectangular truncation. \* timed on 16 of the 144 solves (one wavelength, all directions) and multiplied by 9: these codes solve one wavelength and direction per call. † TorchRDIT with the series order of its paper, directions in chunks of 4 to fit 80% of the card; error per polarisation. ‡ comes from complex64 eigendecomposition on the GPU; 8.5e-6 on the CPU. § follows from a different factorisation rule or truncation (Meent: Li's inverse rule; inkstone: circular truncation with exact pixel shapes), not from an error of the code. ¶ timed on 2026-11-23 on a Ryzen 9 7950X machine (with the same GPU for Meent on JAX); the other rows were timed on 2026-11-25 on one machine (RTX 5090, Ryzen 9 9950X). For a 1 µm layer SPECTRA-RCWA takes 0.24 / 0.29 s; fmmax, torcwa and Meent take the same time as at 0.25 µm, and TorchRDIT needs 0.25 µm slices set by hand (4.3 / 13.7 s) for this accuracy. Codes and versions as installed from PyPI on 2026-11-23, each with its documented API and default settings; script: `benchmarks/compare_other_rcwa.py`. Records: `benchmarks/results/`.
+Error: largest absolute error of the zeroth-order transmission (average of two orthogonal polarisations) over the 144 solves, against a converged complex128 eigendecomposition solution with the Laurent rule and rectangular truncation. \* timed on 16 of the 144 solves (one wavelength, all directions) and multiplied by 9, with the error over these 16 (5.7e-3 over all 144, from an earlier run of the same version): Meent solves one wavelength and direction per call. † TorchRDIT with the series order of its paper, 8 directions at a time; error per polarisation. ‡ comes from complex64 eigendecomposition on the GPU (8.5e-6 with that of a CPU, in an earlier check). § follows from a different factorisation rule or truncation (Meent: Li's inverse rule; inkstone: circular truncation with exact pixel shapes), not from an error of the code. All rows were timed on 2026-12-23 on nodes with four GH200, the GPU codes with one GPU and 16 cores of its Grace CPU (SPECTRA-RCWA with 8 threads and all 72 cores available), grcwa, inkstone, rcwa and S4 on all 72 cores of a Grace CPU with one process per core (host memory: the sum of the processes); the first call of each GPU code is not counted. torcwa spends 88 % of its time in the eigendecompositions, which torch computes partly on the CPU. For a 1 µm layer SPECTRA-RCWA takes 0.085 / 0.13 s; the time of fmmax, torcwa and Meent does not depend on the thickness, and TorchRDIT needs 0.25 µm slices set by hand (2.2 / 8.2 s) for this accuracy. Codes and versions as installed from PyPI on 2026-12-22 and 23 (S4 1.1 from source), each with its documented API and default settings, apart from the formulation of fmmax; script: `benchmarks/compare_other_rcwa.py` (the calls of every code but TorchRDIT and S4; it needs files that are not distributed here), whose functions for grcwa, inkstone and rcwa ran in 72 processes at once. Records: `benchmarks/results/`.
 
 SPECTRA-RCWA is an open-source (MIT) solver for periodic layered structures by rigorous coupled-wave analysis (RCWA, also called the Fourier modal method, FMM) that needs no eigendecomposition. It is written in PyTorch, runs many solves as one batch on a GPU (or on the CPU), and returns diffraction efficiencies, fields and the gradient of any objective with respect to every pixel of the pattern from one adjoint field. Use it to simulate and optimise diffraction gratings, metagratings, metasurfaces, photonic-crystal slabs, thin-film stacks and colour routers, in particular when an inverse design needs value and gradient over many wavelengths and incidence angles, for thick or multilayer patterns, or near the cutoff of a diffraction order, where eigendecomposition gradients fail.
 
@@ -209,12 +209,13 @@ print(T[0, 21], T.sum(1) + R.sum(1))                            # +1 order (0.44
 T[0, 21, 0].backward()                                          # rho.grad: d(+1 order, p) / d(density)
 ```
 
-Measured (complex64 on one RTX 5090 unless named; records in `benchmarks/results/`):
+Measured (version 1.8.0, complex64 on one GH200; records in `benchmarks/results/`):
 
-* 144 solves with 578 x 578 layer matrices (16 incidence directions x 9 wavelengths, both polarisations, (8, 8) orders) give the value and the gradient with respect to all 64 x 64 design values of a 0.25 µm layer in 0.19 s (1.3 ms per solve). With a circle of orders instead of a rectangle (`truncation="circular"`), 144 solves of a 0.8 µm layer of 128 x 128 values take 0.15 s at 9 orders (506 x 506) and 0.08 s at 8, against 0.24 s at (8, 8) rectangular.
-* Compared with TorchRDIT 0.2.0, another eigendecomposition-free RCWA, on the same problems and GPU at matched accuracy: 38 times less time for value and gradient of a 0.25 µm layer and 46 times for 1 µm, with one third to two thirds of the peak GPU memory (6.1 against 18.9 GiB, 8.7 against 14.0 GiB). SPECTRA-RCWA chooses the number of steps from the layer thickness, so thick layers need no slicing setting.
-* On a 144-solve evaluation with 128 x 128 design values (a 0.8 µm layer, 16 directions x 9 wavelengths), value and gradient take 0.244 s, 212 times less than torcwa (51.6 s) on the same GPU. The gradient agrees with a complex128 reference to 2.2e-6, and to 3.3e-5 on a layer with an order at cutoff, where the relative error of torcwa's gradient is 2.5 (0.49 on an earlier machine).
-* One solve at a time (one wavelength and direction, both polarisations): 16 ms for the value and 23 ms with the gradient at 578 x 578 layer matrices, 0.10 s at 2178 and 2.2 s at 7442.
+* 144 solves with 578 x 578 layer matrices (16 incidence directions x 9 wavelengths, both polarisations, (8, 8) orders) give the value and the gradient with respect to all 64 x 64 design values of a 0.25 µm layer in 66 ms (0.46 ms per solve). With a circle of orders instead of a rectangle (`truncation="circular"`), 144 solves of a 0.8 µm layer of 128 x 128 values take 70 ms at 9 orders (506 x 506) and 50 ms at 8, against 98 ms at (8, 8) rectangular.
+* Compared with TorchRDIT 0.2.0, another eigendecomposition-free RCWA, on the same problems and GPU: 75 times less time for value and gradient of a 0.25 µm layer and 64 times for 1 µm (30 and 26 times for the value alone), at a peak GPU memory of 2.9 against 37.8 GiB and 5.2 against 55.8 GiB (TorchRDIT in chunks of 8 directions). The largest error of T00 is below 1e-6 at both thicknesses, against 1.2e-5 and 2.7e-5. SPECTRA-RCWA chooses the number of steps from the layer thickness, so thick layers need no slicing setting.
+* On a 144-solve evaluation with 128 x 128 design values (a 0.8 µm layer, 16 directions x 9 wavelengths), value and gradient take 0.10 s, 1,180 times less than torcwa (123 s, each polarisation solved separately) on the same GPU. The gradient agrees with a complex128 reference to 9.5e-7, and to 5.7e-6 on a layer with an order at cutoff, where the relative error of torcwa's gradient is 1.0.
+* In complex128 that evaluation takes 0.21 s, against 0.49 s with FP64 factors (see [FP16 factors](#fp16-factors-on-the-tensor-cores)). The results agree to 4.8e-15.
+* One solve at a time (one wavelength and direction, both polarisations): 26 ms for the value and 42 ms with the gradient for the `pillar_array` example at 578 x 578 layer matrices, where the time is mostly that of the CPU for launching the kernels. The value of a 0.5 µm layer of random pixels takes 64 ms at 2178 and 0.69 s at 7442.
 
 Agents: read [AGENTS.md](https://github.com/hyoseokp/spectra-rcwa/blob/main/AGENTS.md), or run `spectra-rcwa mcp` for tools that set up, check and solve a grating problem ([llms.txt](https://github.com/hyoseokp/spectra-rcwa/blob/main/agents/llms.txt)).
 
@@ -236,14 +237,15 @@ From the output medium upwards, with h(h) = Y e(h):
 
     D = (C − iSPY)⁻¹,   e(h) = D e(0),   Y_top = (Y + QGPY − iQS) D
 
-This package computes
+On a recent GPU the matrices of a solve are by default computed in FP16, and the fields are then corrected in the precision of the solve
+([FP16 factors](#fp16-factors-on-the-tensor-cores)). With factors in the precision of the solve (`SolverConfig(factors="fp32")`, and always on the CPU) this package computes
 
-* **C, S and G** by scaling, a degree-6 polynomial in A (Paterson–Stockmeyer, four GEMMs) and double-angle steps on C − I, which unlike
+* **C, S and G** by scaling, a degree-6 polynomial in A (Paterson–Stockmeyer, four GEMMs; in complex128 degree 8 and six GEMMs) and double-angle steps on C − I, which unlike
   steps on C lose no digits while the argument is small: GEMMs only (`spectra_rcwa.matfun.cos_sinc`). A batch of GEMMs is one cuBLAS call; a single large complex64 product, and complex128 ones on a GeForce, run as three real products (`spectra_rcwa.kernels.product`);
-* **the recursion** with one batched inverse per step and an output-to-input pass over two right-hand sides; the topmost step needs no inverse, only LU factors for two right-hand sides. An evanescent
+* **the recursion** from the output medium upwards with one batched inverse per step, and a pass over two right-hand sides from the input to the output; in complex64 on a GPU the topmost step needs no inverse, only LU factors for two right-hand sides. An evanescent
   order makes C and S large, so a layer is cut in steps with ωh max(k) at most 4.5 (`SolverConfig.max_step_phase`): 3 steps for
-  0.25 µm at (8, 8) orders;
-* **for a layer of 5 steps or more** (`SolverConfig.block_from_steps`; 0.6 µm at (8, 8) orders) its S-matrix instead: one thin step (at most 6.5) in the
+  0.25 µm at (8, 8) orders and a period of 2 µm;
+* **for a layer of 5 steps or more** (`SolverConfig.block_from_steps`; about 0.5 µm at these orders and this period) its S-matrix instead: one thin step (at most 6.5) in the
   wave basis of a fixed reference admittance, then Redheffer products of the layer with itself, r doublings for 2^r steps with
   r + 1 inverses (`spectra_rcwa.blocks`); neighbouring layers of this kind hand over their reflection matrix, without an admittance in between;
 * **a uniform layer of a JSON problem** in closed form per order, since it does not couple the orders (`RCWAForward.uniform_block`);
@@ -259,6 +261,41 @@ There is no eigensolver, no square root, no branch choice and no P⁻¹. All sol
 the gradient has neither 1/(λi − λj) nor 1/√λ terms, and a layer order at cutoff (λ near 0) needs no special handling. In complex128 the adjoint field agrees with autograd through the same forward pass to about 1e-14.
 `AUTOGRAD_ROUTE` switches off the adjoint field, for comparison: autograd through dense P and Q (the products by structure run without a graph only), pivoted inverses, degree 8, the route of the commit before them.
 
+### FP16 factors on the tensor cores
+
+The tensor cores of a GPU multiply FP16 matrices several times faster than its other units multiply FP32 ones. The factors of a solve (the series
+in A, the S-matrices and their inverses) are therefore computed in FP16, and the fields are then corrected in the precision of the solve, FP32 or FP64
+(`spectra_rcwa.mixed`, since 1.8.0). This is the iterative refinement in mixed precision of [Haidar et al.](https://doi.org/10.1098/rspa.2020.0110), with the
+S-matrices of the layers in the place of LU factors:
+
+* **factors**: S and G of half a step as polynomials of degree 4 in A with C = I + GA, the S-matrix of the step seen from its middle plane, doublings, and the
+  elimination of the stack from both ends to its middle, without the S-matrix of the whole stack. No matrix needs pivoting. In FP16 these factors have errors of
+  about 1 %;
+* **defect**: the unknowns are the waves going down and up on the planes between the steps. From each plane a Taylor series in P and Q, in the precision of the
+  solve, continues the fields to the middle of the steps above and below, where those from both sides must agree. The defect is their difference, and it takes
+  products of the permittivity matrices with a few columns only;
+* **corrections**: the factors turn the defect into a correction of the waves, which reduces the error 30 to 100 times, and 3 to 10 times in thick layers of
+  high index, in metals and near a resonance. The iterates are combined so that the remaining correction is smallest (GMRES). The errors of the factors set how
+  many corrections it takes, usually two or three in complex64, and do not reach the result, which is about as accurate as with factors in the precision of the solve;
+* **gradient**: the adjoint field solves the conjugate transposed system with the same factors, and the Taylor terms of both fields give the integral above.
+
+Value and value + gradient of 144 solves of a 0.8 µm layer on a GH200, the evaluation of [Speed and accuracy](#speed-and-accuracy):
+
+| precision | FP16 factors: value / + gradient (s) | peak memory (GiB) | factors in the precision of the solve: value / + gradient (s) | peak memory (GiB) |
+|---|---|---|---|---|
+| complex64 | 0.071 / 0.10 | 4.0 | 0.23 / 0.26 | 7.1 |
+| complex128 | 0.12 / 0.21 | 5.7 | 0.42 / 0.49 | 15.7 |
+
+FP16 factors need isotropic layers, a real frequency, torch 2.8 or newer and a GPU of compute capability 8.0 or newer (RTX 30 series, A100 and later). The other
+solves have their factors in the precision of the solve: on the CPU and on older GPUs, with anisotropic layers, a stored layer or a `uniform_block` in the stack
+(`solve` uses these for uniform layers and for layers of other materials in a JSON problem), and with `factorization="normal"` in a crossed grating. By default this
+also holds for what takes less time that way: small problems without a gradient (`mixed.SMALL`), small problems in complex128 on a data-centre GPU
+(`mixed.SMALL_64`), and thick layers, because the defect takes time in proportion to the number of steps: more than 2N/32 steps per layer on average (more than 8 for
+2N below 256), or more than 15 wavelengths in the material. In the problem above the limit is 18 steps; a layer of 2 µm has 16 and one of 4 µm has 32. A solve
+whose corrections do not converge, for example close to a resonance or through a thick metal layer, is repeated with factors in the precision of the solve; the
+others of its batch keep theirs, unless there are many such solves or the batch is small. The option `SolverConfig.factors` ([below](#minimal-example)) chooses
+between the two.
+
 ### Thick layers and stored layers
 
 A layer's S-matrix depends on that layer alone, so it can be kept, for instance for a layer stack below a design that does not change:
@@ -270,24 +307,24 @@ below = fwd.stack_field([(rho_a, 0.25), (rho_b, 0.25), pd])                  # f
 below, top = fwd.stack_field([(rho_a, 0.25), pd], return_top=True)           # and at the top of it
 ```
 
-The reference medium is a fictitious lossy one (ε = 4 + 4i), so I − RR has no real pole at a guided mode of the layer and no order has a
-Rayleigh point in it, unlike a vacuum basis. Both routes against complex128 through Γ with 14 iterations, which they match to 6.5e-13 in complex128
-(complex64; RTX 5090; (8, 8) orders, 540 nm; errors for one ray, time and memory for 16 rays in one batch):
+A stack with a stored layer is solved without FP16 factors. The reference medium is a fictitious lossy one (ε = 4 + 4i), so I − RR has no real pole at a guided mode of the layer and no order has a
+Rayleigh point in it, unlike a vacuum basis. Recursion and doubling, both with FP32 factors, against complex128 through Γ with 14 iterations (T, R and A against the recursion in complex128), which they match to 6.8e-13 in complex128
+(complex64; GH200; (8, 8) orders, 540 nm; errors and steps for one ray, time and memory for 16 rays in one batch, where the recursion takes 14 steps at 1.5 µm and 27 at 3 µm):
 
 | layer | route | value error | gradient error | T and R error | time per solve (ms) | memory per solve (MiB) |
 |---|---|---|---|---|---|---|
-| SiN 0.8 µm | recursion, 7 steps | 2.9e-08 | 2.9e-05 | 2.7e-06 | 4.5 | 60 |
-| SiN 0.8 µm | doubling, 8 steps | 9.4e-08 | 9.8e-06 | 8.8e-06 | 2.7 | 51 |
-| SiN 1.5 µm | recursion, 12 steps | 2.3e-08 | 3.2e-05 | 8.9e-07 | 8.2 | 95 |
-| SiN 1.5 µm | doubling, 16 steps | 2.3e-08 | 1.6e-05 | 4.1e-06 | 3.0 | 63 |
-| SiN 3 µm | recursion, 24 steps | 5.9e-08 | 6.3e-05 | 4.2e-06 | 15.3 | 168 |
-| SiN 3 µm | doubling, 32 steps | < 1e-09 | 4.4e-05 | 4.3e-06 | 3.4 | 81 |
-| Si (ε = 17.1 + 0.28i) with a 0.2 µm oxide trench, 3 µm | recursion, 24 steps | 1.7e-07 | 5.9e-05 | 1.6e-05 | 15.5 | 172 |
-| Si (ε = 17.1 + 0.28i) with a 0.2 µm oxide trench, 3 µm | doubling, 32 steps | 1.4e-08 | 8.7e-05 | 5.2e-06 | 3.6 | 85 |
+| SiN 0.8 µm | recursion, 7 steps | 2.7e-08 | 3.7e-05 | 3.7e-06 | 6.2 | 63 |
+| SiN 0.8 µm | doubling, 8 steps | 9.3e-08 | 1.1e-05 | 7.7e-06 | 4.3 | 54 |
+| SiN 1.5 µm | recursion, 13 steps | 5.2e-08 | 4.2e-05 | 1.4e-06 | 10.7 | 98 |
+| SiN 1.5 µm | doubling, 16 steps | 2.3e-08 | 1.4e-05 | 4.8e-06 | 4.8 | 66 |
+| SiN 3 µm | recursion, 25 steps | 6.1e-08 | 3.6e-05 | 2.6e-06 | 19.2 | 171 |
+| SiN 3 µm | doubling, 32 steps | 1.1e-08 | 5.5e-05 | 5.1e-06 | 5.5 | 84 |
+| Si (ε = 17.1 + 0.28i) with a 0.2 µm oxide trench, 3 µm | recursion, 25 steps | 5.0e-08 | 2.9e-05 | 6.5e-06 | 19.6 | 175 |
+| Si (ε = 17.1 + 0.28i) with a 0.2 µm oxide trench, 3 µm | doubling, 32 steps | 3.2e-08 | 3.1e-05 | 2.3e-06 | 5.6 | 88 |
 
-The absorbing layer has A = 0.7149 and 0.7143 (reference 0.7149 and 0.7143) for the two polarisations, with A = 1 − T − R from the fluxes; in the lossless layers
-that A is at most 8.8e-06. Central differences of complex128 along the adjoint gradient at 3 µm: 0.0094546 against its norm 0.0094547 (SiN, recursion and doubling), 0.0051844 against 0.0051847 (Si, doubling).
-Per solve, doubling is faster from 2 or 3 steps on (5.5 against 4.1 ms at 3 steps and 8.9 against 4.9 ms at 7, in a stack of two), but a thin layer needs fewer matrices for the gradient through the recursion when it is one of many, so a layer goes through its S-matrix from 5 steps on (from 7 up to version 1.5, with a smaller thin step).
+The absorbing layer has A = 0.7146 and 0.7141 (reference 0.7146 and 0.7141) for the two polarisations, with A = 1 − T − R from the fluxes; in the lossless layers
+that A is at most 7.7e-06. Central differences of complex128 along the adjoint gradient at 3 µm: 0.0094546 against its norm 0.0094547 (SiN, doubling), 0.0051777 against 0.0051778 (Si, doubling).
+Per solve, doubling is faster from about 3 steps on (6.5 against 6.0 ms at 3 steps and 12.2 against 7.8 ms at 7, in a stack of two), but at 4 steps each further layer of a stack needs less memory for the gradient through the recursion (28 against 30 MiB per solve), so with FP32 factors a layer goes through its S-matrix from 5 steps on (from 7 up to version 1.5, with a smaller thin step).
 
 ### Option: the route through Γ, before the patch
 
@@ -305,22 +342,20 @@ cancellations: if P has the small singular value (about |λ|), the adjoints of P
 sum to O(1). That needs Γ² = PQ far below the rounding error of a complex64 A, so computing Γ and E alone in complex128 does not help,
 and an iteration converged for λ, which 4 Denman–Beavers steps are not at any precision; with a small complex pair of eigenvalues 4 steps
 give a wrong value with no sign of it (T = 0.76 where the converged value is 0.96). The relative gradient error grows as 1/λ². On an 8-layer
-design about one layer solve in 288 has ‖A⁻¹‖_F above 1e6, and such a solve can dominate the gradient of the whole evaluation. That is why the default changed. Default route (this work) against the route through Γ on an RTX 5090:
+design about one layer solve in 288 has ‖A⁻¹‖_F above 1e6, and such a solve can dominate the gradient of the whole evaluation. That is why the default changed. The default route (this work, with FP16 factors) against the route through Γ on a GH200:
 
 | design | route | value + gradient (s) | peak memory (GiB) | value error | gradient error (rel. L2) |
 |---|---|---|---|---|---|
-| grey, 144 solves, the objective | default | 0.244 | 7.0 | 3.0e-06 (Tabs) | 2.2e-06 |
-| same | through Γ | 0.423 | 15.9 | 6.3e-06 (Tabs) | 8.1e-04 |
-| binary, 144 solves, the objective | default | 0.254 | 7.0 | 3.3e-06 (Tabs) | 8.3e-06 |
-| same | through Γ | 0.423 | 15.9 | 1.7e-05 (Tabs) | 3.1e-03 |
-| one layer of an 8-layer SiN/SiO2 design, 0.25 µm, 144 solves, the objective, with a solve at ‖A⁻¹‖_F = 4.5e6 | default | 0.162 | 5.4 | 1.3e-06 (Tabs) | 3.3e-05 |
-| same | through Γ | 0.389 | 14.8 | 3.9e-06 (Tabs) | 3.3e-01 |
-| that 8-layer design, `MultiLayerForward`, random weights on Tabs, 16 rays at 420 nm | default | 0.28 | 3.1 | 9.3e-06 | 3.2e-05 |
-| same | through Γ, no TF32 | 1.9 | 15.2 | 1.2e-05 | 1.8e-02 |
+| grey, 144 solves, the objective | default | 0.105 | 4.0 | 5.9e-07 (Tabs) | 9.5e-07 |
+| same | through Γ | 0.410 | 15.9 | 6.8e-06 (Tabs) | 7.2e-04 |
+| binary, 144 solves, the objective | default | 0.106 | 4.0 | 6.4e-07 (Tabs) | 4.8e-06 |
+| same | through Γ | 0.411 | 15.9 | 8.1e-06 (Tabs) | 4.6e-03 |
+| one layer of an 8-layer SiN/SiO2 design, 0.25 µm, 144 solves, the objective, with a solve at ‖A⁻¹‖_F = 4.5e6 | default | 0.0871 | 2.9 | 2.6e-07 (Tabs) | 5.7e-06 |
+| same | through Γ | 0.381 | 14.9 | 7.6e-06 (Tabs) | 7.3e-01 |
+| that 8-layer design, `MultiLayerForward`, random weights on Tabs, 16 rays at 420 nm | default | 0.142 | 2.2 | 3.6e-07 | 1.3e-05 |
+| same | through Γ | 1.99 | 15.3 | 6.7e-06 | 2.5e-02 |
 
-On the third case, central differences of complex128 along the gradient give 0.000665 against its norm 0.000665 for the reference, 0.000665 against 0.000665 for the default route, and 0.000629 against 0.000676 for the route through Γ.
-
-Older measurements, kept in `benchmarks/results/summary.json`: the route through Γ on an H200 (0.386 s complex64, 0.822 s complex128) and an RTX 5880 Ada (0.858 s); not measured again on those.
+On the third case, central differences of complex128 along the gradient give 0.000665 against its norm 0.000665 for the default route, and 0.000561 against 0.000887 for the route through Γ.
 
 ## Install
 
@@ -337,7 +372,7 @@ pip install -e ".[test]"    # pytest
 pip install -e ".[figures]" # matplotlib, for scripts/make_figures.py
 ```
 
-The NVRTC kernels of the complex64 CUDA path use `torch.cuda._compile_kernel` (torch 2.8 or newer; tested with 2.10.0), and the CPU and complex128 run on plain torch; the torch wheel is enough, no CUDA toolkit or `CUDA_HOME` is needed. If the cuBLAS library that
+The NVRTC kernels of the complex64 CUDA path and of the FP16 factors use `torch.cuda._compile_kernel` (torch 2.8 or newer; tested with 2.10.0). The CPU, and complex128 with FP64 factors, run on plain torch. The torch wheel is enough, no CUDA toolkit or `CUDA_HOME` is needed. The FP16 factors need a GPU of compute capability 8.0 or newer (RTX 30 series, A100 and later); on older ones the factors have the precision of the solve. If the cuBLAS library that
 torch loaded is not found automatically, set `SPECTRA_RCWA_CUBLAS` to its path.
 
 ## Minimal example
@@ -362,8 +397,20 @@ tabs, value, grad = value_and_grad(fwd, density, lambda t: (t * target).sum())
 ```
 
 `examples/minimal.py` runs a smaller case of it on CPU or GPU. Permittivities can be numbers or functions of the wavelength
-in µm. `SolverConfig` holds the solver options; `DEFAULT` is the configuration used for every number below, and
-`REFERENCE_C128` is a converged complex128 configuration used as the accuracy reference.
+in µm. `SolverConfig` holds the solver options; `DEFAULT` is the configuration used for every number below unless another one is named, and
+`REFERENCE_C128` is a converged complex128 configuration used as an accuracy reference.
+
+`SolverConfig.factors` sets the precision of the factors, for example `RCWAForward(..., config=SolverConfig(factors="fp32"))`:
+
+* `"auto"` (default): [FP16 factors](#fp16-factors-on-the-tensor-cores) where they apply, except for small problems without a gradient (in complex128 on a data-centre GPU also with one) and thick layers, which take less time without;
+  otherwise as `"fp32"`;
+* `"fp16"`: FP16 factors wherever they apply, at any size and thickness, and otherwise as `"fp32"`, without an error;
+* `"fp32"`: factors in the precision of the solve, FP32 in complex64 and FP64 in complex128.
+
+With FP16 factors the steps, series and nodes follow from the layer. The options `max_step_phase`, `cos_degree`, `cos_theta`, `block_from_steps`, `block_step_phase`, `adjoint_nodes`, `adjoint_tol`,
+`layer_inverse`, `step_inverse`, `top_inverse` and `fused_kernels` belong to factors in the precision of the solve: `"auto"` takes those if one of them is changed, and `"fp16"` ignores them.
+
+The option belongs to the Python interface: JSON problems, the command line and the MCP server run with `"auto"`.
 
 ### Diffraction efficiencies
 
@@ -417,7 +464,8 @@ formula on a circle across the real axis to 1e-14, with the centre solved as a r
 * Rectangular lattices with periods along x and y, and oblique ones: `lattice_angle_deg` is the angle between a1 = (Λx, 0) and a2 (60 or 120 with
   equal periods is hexagonal). An oblique lattice keeps a circle of orders (`truncation="circular"`), so a hexagonal pattern keeps its symmetry, has
   no Li rule, needs orders along both vectors and has no wells. The two periods, the two order counts and the two sides of the design grid can differ, and
-  `fourier_orders=(M, 0)` is a 1D grating. On a rectangular lattice all (2M + 1)(2N + 1) orders are kept. E⁻¹ in P is the inverse of the Laurent matrix. For the in-plane
+  `fourier_orders=(M, 0)` is a 1D grating. On a rectangular lattice all (2M + 1)(2N + 1) orders are kept, or a circle of them with
+  `truncation="circular"`. E⁻¹ in P is the inverse of the Laurent matrix. For the in-plane
   components a 1D grating uses Li's inverse rule, so TE and TM converge alike; a crossed grating uses the Laurent rule by default, as in torcwa,
   and Li's rules with `SolverConfig(factorization="li")`. `SolverConfig(factorization="normal")` uses a smooth normal tensor of the pattern; for smooth
   shapes of high index it needs far fewer orders: on a silicon pillar (period 0.5 µm, 633 nm) its largest efficiency error is 9.6e-3 at 226 x 226
@@ -439,28 +487,30 @@ formula on a circle across the real axis to 1e-14, with the centre solved as a r
 * A real wavelength is solved at the exact frequency 1/λ, also on a Rayleigh point: an order of the superstrate or substrate with kz = 0 is
   taken at kz = 1e-8 k0, which gives the limit of the efficiencies to about 1e-10. `rayleigh_nudge` > 0 solves every wavelength at
   (1 + `rayleigh_nudge`)/λ instead. A complex frequency is solved as given.
-* On CUDA the solver selects MAGMA for the process (`SolverConfig.linalg_library`; an empty string leaves the setting alone); its own LU factorisations and inverses run in cuSOLVER or in the kernels of the package. It expects TF32
-  products off, which is torch's default. One GPU per process: the kernels belong to the current CUDA device.
+* On CUDA the solver selects MAGMA for the process (`SolverConfig.linalg_library`; an empty string leaves the setting alone); its own LU factorisations and inverses run in cuSOLVER or in the kernels of the package, and in MAGMA for more than 4 complex128 matrices at once. The solves of the default route turn TF32
+  products off, which NVIDIA's containers allow by default and torch does not. What `backward()` computes behind them then still costs 2e-4 to 7e-4 in the gradient
+  (`value_and_grad` turns them off there as well), so leave them off (`torch.backends.cuda.matmul`). It is one setting for the process: while it allows TF32, do not solve in several threads at once. One GPU per process: the kernels belong to the current CUDA device.
 * The factors of a solve live as long as its graph. In a loop, drop the outputs of the last evaluation (`del tabs, loss`, or evaluate inside a
   function, as `value_and_grad` does) before the next forward; otherwise two sets of factors are held at once.
 
 ### Multi-layer stack
 
-`MultiLayerForward(thicknesses_um=(...), ...)` stacks several patterned layers (density `[layers, H, W]`), with the admittance
-recursion above running through all of them. The tests check that one layer equals the direct boundary solve and that two layers of
+`MultiLayerForward(thicknesses_um=(...), ...)` stacks several patterned layers (density `[layers, H, W]`). With FP16
+factors they are joined from both ends of the stack to its middle, otherwise from the substrate upwards, as above. The
+tests check that one layer equals the direct boundary solve and that two layers of
 thickness d/2 equal one layer of thickness d. With the routes through Γ the layers are combined by Redheffer products in a vacuum gap basis,
 which puts real poles at guided modes of the layers. `chunk` bounds the solves per batch, and `responses` takes several stacks `[S, layers, H, W]`.
 
-On an RTX 5090, value + gradient for 2 µm of total thickness, 144 solves in one batch unless named, the objective:
+On a GH200, value + gradient for 2 µm of total thickness, 144 solves in one batch, the objective:
 
-| layers | layer thickness (µm) | solves per chunk | value + gradient (s) | peak memory (GiB) |
-|---|---|---|---|---|
-| 1 | 2 | 144 | 0.324 | 9.0 |
-| 2 | 1 | 144 | 0.520 | 12.5 |
-| 4 | 0.5 | 144 | 0.848 | 18.5 |
-| 8 | 0.25 | 144 | 1.39 | 28.0 |
+| layers | layer thickness (µm) | value + gradient (s) | peak memory (GiB) |
+|---|---|---|---|
+| 1 | 2 | 0.233 | 6.5 |
+| 2 | 1 | 0.306 | 8.9 |
+| 4 | 0.5 | 0.432 | 13.5 |
+| 8 | 0.25 | 0.639 | 19.8 |
 
-A real 8-layer design of 128 x 128 per layer takes 1.39 s and 28.0 GiB for 144 solves. Its exact mirrors (i to 128 − i on the design grid, and x and y exchanged), with the rays and wells mirrored, give the same Tabs to 4.4e-06.
+A real 8-layer design of 128 x 128 per layer takes 0.55 s and 19.5 GiB for 144 solves, and with FP32 factors 1.4 s and 27.7 GiB. Its exact mirrors (i to 128 − i on the design grid, and x and y exchanged), with the rays and wells mirrored, give the same Tabs to 1.1e-06.
 
 ### Anisotropic layers
 
@@ -478,10 +528,10 @@ stack = Stack(period_um=(1.0, 1.0), thickness_um=0.5, density_shape=(512, 1), fo
 fwd = RCWAForward(stack=stack, rays=[Ray(np.deg2rad(20.0), np.pi / 2, 1.0)], wavelengths_nm=[633.0])
 ```
 
-Eliminating E_z gives d/dz [e, h] = iωM [e, h] with M = [[0, J], [Q, 0]] + U Z V, Z = E_zz⁻¹ (`spectra_rcwa.anisotropy`). There are two routes:
+Eliminating E_z gives d/dz [e, h] = iωM [e, h] with M = [[0, J], [Q, 0]] + U Z V, Z = E_zz⁻¹ (`spectra_rcwa.anisotropy`). There are two routes, both with factors in the precision of the solve:
 
 * **In-plane anisotropy** (no xz, yz, zx, zy parts: a diagonal tensor, or any tensor turned about z) keeps M = [[0, P], [Q, 0]] with E_xy and E_yx in Q,
-  so the layer goes through the 2N matrix A = PQ, the doubling and the adjoint field as an isotropic layer does, at about the same cost.
+  so the layer goes through the 2N matrix A = PQ, the doubling and the adjoint field as an isotropic layer with FP32 factors does, at 1.1 to 1.2 times its cost from (7, 7) orders on and up to 1.8 times below.
 * **A full tensor** couples e and h within each half of M, and M² is no longer block diagonal: the 2N reduction is lost. The layer goes through the 4N
   matrix itself, exp(∓iωhM) = cos(ωhM) ∓ iωhM sinc(ωhM) with cos and sinc as power series in (ωhM)² by the same scaling, Paterson–Stockmeyer and
   double-angle steps (GEMMs only, no square root, no eigenvectors, no sorting of modes), written in the wave basis of the reference admittance as an
@@ -513,20 +563,20 @@ Validation in complex128 (`tests/test_anisotropy.py`, `tests/aniso_reference.py`
 Li's rule converges in the orders far faster than Laurent's on a 1D grating of a high-index biaxial crystal (ε = 4, 9, 6.25), towards the same limit:
 largest efficiency error against M = 320 of 4.5e-5 (in-plane) and 2.0e-5 (full) at M = 40, against 1.5e-3 and 3.8e-3 with Laurent's rule.
 
-Time on an RTX 3060 (12 GB), complex64, one 0.5 µm freeform layer, 9 solves (3 wavelengths x 3 directions) for both polarisations
-(`benchmarks/bench_anisotropic.py`, `benchmarks/results/anisotropic_rtx3060.json`); the eigendecomposition reference is `torch.linalg.eig` of the 4N matrix
+Time on a GH200, complex64, one 0.5 µm freeform layer, 9 solves (3 wavelengths x 3 directions) for both polarisations
+(`benchmarks/bench_anisotropic.py`, the FP32 column with `SolverConfig(factors="fp32")`; `benchmarks/results/gh200.json`); the eigendecomposition reference is `torch.linalg.eig` of the 4N matrix
 and one linear system, value only:
 
-| orders | isotropic, 2N: value / + gradient (ms) | in-plane, 2N | full tensor, 4N | 4N eigendecomposition, value (ms) | error of complex64 (full) |
-|---|---|---|---|---|---|
-| (3, 3), 2N = 98 | 11 / 38 | 17 / 53 | 20 / 47 | 1222 | 1.2e-5 |
-| (5, 5), 2N = 242 | 24 / 44 | 24 / 56 | 47 / 72 | 3130 | 2.4e-5 |
-| (7, 7), 2N = 450 | 68 / 99 | 74 / 105 | 213 / 258 | 7199 | 2.3e-5 |
-| (9, 9), 2N = 722 | 212 / 245 | 223 / 266 | 681 / 785 | 14714 | 3.7e-5 |
+| orders | isotropic, 2N: value / + gradient (ms) | isotropic with FP32 factors | in-plane, 2N | full tensor, 4N | 4N eigendecomposition, value (ms) | error of complex64 (full) |
+|---|---|---|---|---|---|---|
+| (3, 3), 2N = 98 | 9.1 / 22 | 9.2 / 31 | 16 / 42 | 17 / 34 | 274 | 1.0e-5 |
+| (5, 5), 2N = 242 | 16 / 32 | 18 / 38 | 23 / 51 | 29 / 49 | 2,053 | 2.0e-5 |
+| (7, 7), 2N = 450 | 18 / 34 | 32 / 52 | 36 / 61 | 50 / 73 | 9,804 | 1.8e-5 |
+| (9, 9), 2N = 722 | 28 / 45 | 59 / 77 | 64 / 89 | 126 / 158 | 31,761 | 4.1e-5 |
 
-At (9, 9) a full tensor costs 3.2 times an isotropic layer, for the value and for value and gradient alike (matrices of twice the size; the
-adjoint adds 15 %), and is 22 times faster than the eigendecomposition of the same matrices for the value alone. Autograd through the 4N route took
-1912 ms for value and gradient there.
+At (9, 9) a full tensor costs 2.1 times an isotropic layer with FP32 factors for the value and 2.0 times for value and gradient (matrices of twice the
+size), and is 252 times faster than the eigendecomposition of the same matrices for the value alone. Autograd through the 4N route takes 314 ms
+for value and gradient there.
 
 ### Cylindrical bands (experimental)
 
@@ -555,7 +605,7 @@ for piece in cy.band(eps, n_fold=1024, r_in_um=650.0, r_out_um=660.0, wavelength
 orders the wave reaches (|q + n p| up to k sinθ r), so a band of `n_fold` sectors costs up to `n_fold` solves per piece.
 `factorization="li"` (the default in `band`) applies the inverse rule to ε′_r across r and to ε′_φ across φ.
 
-Validation (`tests/test_cylindrical.py`, complex128):
+Validation in complex128 (the first three in `tests/test_cylindrical.py`):
 
 * At R₀ = 10⁷ µm without absorbers a sector is a crossed grating: the order amplitudes of `RCWAForward` for a random pattern, 20° incidence,
   to 1e-5; the difference falls as 1/R₀ (5e-4, 5e-5, 5e-6, 5e-7 at R₀ = 10⁴ to 10⁷ µm).
@@ -575,54 +625,53 @@ the axis, or a structure that sends little light along the layer, is affected le
 ## Speed and accuracy
 
 One evaluation computes an objective on the quadrant powers `Tabs` and its gradient with respect to all 128 x 128 density values. The objective is not distributed with the package. The batch has 16 rays (NA 0.30,
-CRA 2.5°) x 9 wavelengths = 144 solves, each for both polarisations, (8, 8) Fourier orders (578 x 578 layer matrices), 800 nm SiN layer, grey design unless named, complex64. Errors are against complex128 through Γ with 14 iterations, solved one ray at a time.
+CRA 2.5°) x 9 wavelengths = 144 solves, each for both polarisations, (8, 8) Fourier orders (578 x 578 layer matrices), 800 nm SiN layer, grey design unless named (S4: binary), complex64, one GH200. Errors are against complex128 with FP64 factors.
 
 | | S4 (CPU) | torcwa (GPU) | **this work (GPU)** |
 |---|---|---|---|
-| hardware | i7-12700, 12 processes | RTX 5090 | RTX 5090 |
-| value (s) | 529 | 24.1 | **0.213** |
-| value, speed-up against S4 on 12 processes | 1x | 22x | **2,490x** |
-| value + gradient (s) | no gradient | 51.6 | **0.244** |
-| value + gradient, against this work | | 212x | 1x |
-| per solve, value + gradient (ms) | | 358 | **1.69** |
-| peak GPU memory (GiB) | | 4.8 | **7.0** |
-| Tabs error (max rel.), grey | 3.4e-02 from torcwa | 8.9e-06 | **3.0e-06** |
-| gradient error (rel. L2), grey | | 5.9e-03 | **2.2e-06** |
-| gradient error, binary | | 4.6e-02 | **8.3e-06** |
-| gradient error, a layer with an order at cutoff | | 2.5 | **3.3e-05** |
+| hardware | Grace CPU, 72 processes | GH200 | GH200 |
+| value (s) | 59 | 114 | **0.0708** |
+| value, speed-up against S4 on 72 processes | 1x | 0.5x | **832x** |
+| value + gradient (s) | no gradient | 123 | **0.105** |
+| value + gradient, against this work | | 1,180x | 1x |
+| per solve, value + gradient (ms) | | 857 | **0.73** |
+| peak GPU memory (GiB) | | 36.1 | **4.0** |
+| Tabs error (max rel.), grey | 3.4e-02 from torcwa (binary) | 9.6e-06 | **5.9e-07** |
+| gradient error (rel. L2), grey | | 1.7e-03 | **9.5e-07** |
+| gradient error, binary | | 1.1e-01 | **4.8e-06** |
+| gradient error, a layer with an order at cutoff | | 1.0 | **5.7e-06** |
 
-All measured. S4 was run once, on the CPU named, and gives the value only: 5238 s in a single process (24,600x against this work, 2,490x on 12 processes, on different hardware); it agrees with torcwa on the transmission to 1.7e-04. torcwa runs its solves one by one, each polarisation separately, with torch's default linear algebra library, 1 to 4 CPU threads for the eigendecomposition (the thread count hardly matters: 24.1 s with 1, 24.2 s with 4), and a checkpoint per wavelength for the gradient: the graph of 288 solves would hold 41 GiB. Sharing the eigendecomposition between the polarisations brings its value to 12.5 s, but that path is not differentiable. With MAGMA selected for the whole process, as the default route of this package does, its value pass takes 51.4 s. In complex128, in chunks of 24 solves, this work takes 15.0 s and gives the objective to 1.3e-15.
+All measured. S4 gives the value only, and one of its solves takes 18 s on one core alone and 28 s with all 72 cores busy; it agrees with torcwa on the transmission to 1.7e-04. torcwa runs its solves one by one, each polarisation separately, with torch's default linear algebra library, 16 CPU threads (the fastest of 1, 4, 8 and 16) and no checkpoint, because the graph of all solves fits in the memory of this GPU. Sharing the eigendecomposition between the polarisations brings its value to 59 s, but the detector powers of this objective then have no gradient (the zeroth-order transmission in the table at the top of this page has one, from one eigendecomposition for both polarisations). With MAGMA selected for the whole process, as this package does, the value of one solve for one polarisation takes 488 ms instead of 395 ms. Times in complex128 are in the section on [FP16 factors](#fp16-factors-on-the-tensor-cores).
 
-TF32 costs far more accuracy than time at every stage of this route (worst gradient error of six cases, against 8.7e-05 without): cos sin 1.2e-02 at 230 ms, thin step 8.2e-02 at 237 ms, doubling 1.8e-02 at 202 ms, below block 3.3e-04 at 239 ms, inverses 9.5e-03 at 233 ms, adjoint planes 1.7e-03 at 245 ms, adjoint integral 2.8e-04 at 244 ms, adjoint whole 2.7e-03 at 243 ms, against 245 ms, so it is off. The six cases are grey, binary, the layer at cutoff, the 8-layer design, 3 µm of SiN and 3 µm of Si with a trench.
+TF32 products are off in both routes. Allowed in one stage of the route with FP32 factors at a time, they give the following worst gradient errors of six cases (against 5.5e-05 without) and times of value + gradient (against 267 ms without): cos sin 8.6e-03 at 243 ms, thin step 8.0e-02 at 256 ms, doubling 1.2e-02 at 205 ms, below block 3.3e-04 at 255 ms, inverses 9.6e-03 at 253 ms, adjoint planes 2.0e-03 at 264 ms, adjoint integral 2.4e-04 at 266 ms, adjoint whole 2.7e-03 at 260 ms. The six cases are grey, binary, the layer at cutoff, the 8-layer design, 3 µm of SiN and 3 µm of Si with a trench.
 
 ### Single solve
 
-Value + gradient per polarisation, complex64 on the RTX 5090. One solve of torcwa takes 93 ms and of this work, for both polarisations, 18 ms; in the batch a solve costs 1.7 ms.
+Value + gradient per polarisation, complex64 on a GH200. One solve of torcwa, for one polarisation, takes 406 ms. One solve of this work, for both polarisations, takes 28 ms; in the batch a solve costs 0.73 ms.
 
 ![single solve](https://raw.githubusercontent.com/hyoseokp/spectra-rcwa/main/docs/figures/single_solve.png)
 
-Large single solves: one wavelength and direction, both polarisations, complex64 on the RTX 5090, through `solve` and `gradient` of a JSON problem (a 0.5 µm layer of random 100 nm pixels, period 10 µm in 1D and 2 µm in 2D):
+Large single solves: one wavelength and direction, both polarisations, complex64 on a GH200, through `solve` and `gradient` of a JSON problem (a 0.5 µm layer of random 100 nm pixels, period 10 µm in 1D and 2 µm in 2D):
 
 | orders | layer matrix | value (s) | value + gradient (s) | peak memory of the value (GiB) |
 |---|---|---|---|---|
-| (16, 16) | 2178 | 0.10 | 0.11 | 0.6 |
-| (800, 0) | 3202 | 0.36 | 0.42 | 1.4 |
-| (20, 20) | 3362 | 0.26 | 0.27 | 1.5 |
-| (24, 24) | 4802 | 0.70 | 0.72 | 3.0 |
-| (1200, 0) | 4802 | 0.94 | 1.12 | 3.0 |
-| (30, 30) | 7442 | 2.16 | 2.23 | 7.1 |
+| (16, 16) | 2178 | 0.064 | 0.081 | 0.5 |
+| (800, 0) | 3202 | 0.19 | 0.26 | 1.5 |
+| (20, 20) | 3362 | 0.13 | 0.16 | 1.3 |
+| (24, 24) | 4802 | 0.26 | 0.31 | 2.6 |
+| (1200, 0) | 4802 | 0.56 | 0.90 | 3.6 |
+| (30, 30) | 7442 | 0.69 | 0.80 | 6.1 |
 
 ### Where the time goes
 
 ![stage breakdown](https://raw.githubusercontent.com/hyoseokp/spectra-rcwa/main/docs/figures/stage_breakdown.png)
 
-One evaluation of the 800 nm layer on the RTX 5090 (forward 214 ms, gradient 32 ms, timed stage by stage).
+One evaluation of the 800 nm layer on the GH200, timed stage by stage with a wait for the GPU after each: with FP16 factors the forward pass takes 69 ms, the adjoint field and its integral 26 ms, and the objective with the autograd outside the solve 19 ms; with FP32 factors 222, 32 and 17 ms. The figure counts the last of these with the forward pass.
 
 ### Hardware
 
-* **RTX 5090** (32 GB), AMD Ryzen 9 9950X 16-Core Processor, torch 2.10.0+cu128, driver 595.112.07, 2026-11-25: every number of this work (version 1.6.2) and torcwa 0.1.4.2 above, unless named otherwise. The single solve of this work in the figure is of version 1.6.1, in the same session.
-* **RTX 4090** (24 GB), an earlier version, same torch: the same evaluation takes 0.391 s (0.297 s for the value) and 6.6 GiB, gradient error 2.7e-06; 8 layers, 144 solves, in chunks of 36 (a value pass, then a forward and gradient pass per chunk) take 4.76 s and 13.1 GiB (`benchmarks/results/rtx4090.json`).
-* **S4** (Python extension built from source with OpenBLAS), Ubuntu 22.04 under WSL2 on an i7-12700 (12 cores).
+* **GH200** (96 GB), one GPU of a node with four and its Grace CPU (72 cores), torch 2.10.0a0+b558c986e8.nv25.11 (NVIDIA's container 25.11), driver 580.196.11, 2026-12-23: every time and memory above, with version 1.8.0 of this work and torcwa 0.1.4.2.
+* **S4** (Python extension built from source with OpenBLAS): 72 processes of one thread on the Grace CPU of the same kind of node.
 
 ## Tests
 
@@ -638,13 +687,13 @@ equals two half layers; full response against eigendecomposition RCWA; central f
 in complex128 (single and multi-layer); solves tuned to an eigenvalue 1e-6 with P or with Q nearly singular (one layer, a stack, a batch with
 one such solve), against complex128 on both sides of the cutoff. CUDA tests (fused kernels against torch, pivoted and block inverses,
 hand-written backward on the GPU, complex64 GPU response and a solve at cutoff against the complex128 CPU reference) are skipped
-without a GPU. `tests/test_adjoint.py`: the adjoint field against autograd in complex128 (recursion, doubling, stacks, both outputs of a solve, stored blocks) and complex64, on the CPU and the GPU, the kernels, and the exact mirrors of the lattice in a batch of 48 solves. `tests/test_general.py`: diffraction efficiencies against energy conservation and the Airy formula of a slab, a rectangular cell with unequal orders and a 1D grating, the adjoint for a layer index above the largest transverse wave vector, the checks on the arguments, chunks, the energy guard, and large matrices after `torch.set_num_threads`.
+without a GPU. `tests/test_adjoint.py`: the adjoint field against autograd in complex128 (recursion, doubling, stacks, both outputs of a solve, stored blocks) and complex64, on the CPU and the GPU, the kernels, and the exact mirrors of the lattice in a batch of 48 solves. `tests/test_general.py`: diffraction efficiencies against energy conservation and the Airy formula of a slab, a rectangular cell with unequal orders and a 1D grating, the adjoint for a layer index above the largest transverse wave vector, the checks on the arguments, chunks, the energy guard, and large matrices after `torch.set_num_threads`. `tests/test_mixed.py`: the FP16 kernels against torch, fields and gradients with FP16 factors against FP64 factors (thin, thick and absorbing layers, metals, stacks, 1D and hexagonal gratings, orders at cutoff, resonances), and the problems and solves that are left to factors in the precision of the solve.
 
 `torch.linalg.solve_triangular` gives wrong results for a complex64 batch of 16 or more with the factors of a matrix that needs pivoting (residual about 7 instead of 1e-3; 578 x 578, torch 2.10.0+cu128, RTX 5090, with the library set to MAGMA or left at its default; a batch of 8 or less is right, and so are diagonally dominant matrices). The routes here do not call it: `spectra_rcwa.kernels.pivlu.lu_solve` has its own triangular solves. `tests/test_cuda.py` measures the residual of every batched solver the routes use at a batch of 144 and 288, and keeps this case as an expected failure.
 
 ## Reproducing the benchmarks
 
-`benchmarks/results/` holds the measurements behind the tables and figures here: `rtx5090.json` and `rtx5090_stages.json` for this work (`rtx4090*.json` on the RTX 4090), `rtx5090_torcwa.json`, `large_single_solves_rtx5090.json`, `summary.json` for S4 and the older measurements, `route_through_gamma_failures.json` for the failure described above, `solve_triangular_residuals.json` for the note on `solve_triangular`, and `torchrdit_rtx5090_025um.json` and `torchrdit_rtx5090_1um.json` for the comparison with TorchRDIT 0.2.0 at the top of this page. They were measured with an objective on the four detector quadrant powers, design files and comparison code that are not distributed here. `python scripts/make_figures.py` regenerates `docs/figures/` from these files.
+`benchmarks/results/` holds the measurements behind the tables and figures here: `gh200.json` for this work, `gh200_fp32_route.json` for its route with FP32 factors, `other_rcwa_gh200.json` for the other codes, `gh200_objective.json` for torcwa, the batched modal solver and S4 on the imaging objective, `route_through_gamma_failures.json` for the failure described above and `solve_triangular_residuals.json` for the note on `solve_triangular`. The last two, and the other files there, are records of earlier versions on other GPUs. The imaging objective, its design files, the code of torcwa, the batched modal solver and S4 for it and the comparison with TorchRDIT are not distributed here; the other problems are those of the scripts in `benchmarks/` and of the JSON interface. `python scripts/make_figures.py` and `python scripts/make_speed_bar.py` draw the figures of the times from these records.
 
 `benchmarks/bench_synthetic.py` runs a problem of the same size (144 solves, (8, 8) orders, 128 x 128 design values, 0.8 µm layer) on a synthetic freeform pattern with a fixed linear objective, using nothing outside this package, and reports time, peak memory and the error against complex128 for one ray:
 
@@ -710,7 +759,7 @@ To cite a particular version of the code as well:
   title   = {{SPECTRA-RCWA}: eigendecomposition-free batched {RCWA} forward and adjoint in {PyTorch}},
   doi     = {10.5281/zenodo.24459563},
   url     = {https://github.com/hyoseokp/spectra-rcwa},
-  version = {1.7.4},
+  version = {1.8.0},
   year    = {2026}
 }
 ```

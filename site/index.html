@@ -120,29 +120,29 @@ footer{padding-block:28px 40px; border-top:1px solid var(--rule); color:var(--mu
   </div>
   <figure class="figure">
     <img src="assets/fig1_concept.png" width="2100" height="1275" alt="One layer step built from matrix products of the layer matrix, smooth at a cutoff, and a GPU with few cores busy for modal RCWA against all cores busy for SPECTRA-RCWA">
-    <figcaption>All solves of an objective as one batch of matrix products. (a) One layer step, exp(−iωdM), built from matrix products alone: the power series C, S and G of A = PQ fill the even (diagonal) and odd (off-diagonal) blocks, with products 8 times cheaper and matrices 4 times smaller than with M, and stay smooth at the cutoff of an order, where the square root of modal RCWA has no derivative. (b) Modal RCWA diagonalises one solve at a time and keeps few GPU cores busy; SPECTRA-RCWA sends all B solves as one batch, occupies the whole GPU and takes the gradient from one adjoint field. On the paper's imaging objective it is 42 to 212 times faster than modal GPU codes, and forward evaluation about 2500 times faster than S4 on 12 CPU cores.</figcaption>
+    <figcaption>All solves of an objective as one batch of matrix products. (a) One layer step, exp(−iωdM), built from matrix products alone: the power series C, S and G of A = PQ fill the even (diagonal) and odd (off-diagonal) blocks, with products 8 times cheaper and matrices 4 times smaller than with M, and stay smooth at the cutoff of an order, where the square root of modal RCWA has no derivative. (b) Modal RCWA diagonalises one solve at a time and keeps few GPU cores busy; SPECTRA-RCWA sends all B solves as one batch, occupies the whole GPU and takes the gradient from one adjoint field. On the paper's imaging objective and one GH200 it is 518 times faster than a batched modal solver and 1,180 times faster than torcwa (each polarisation solved separately), and forward evaluation about 830 times faster than S4 on the 72 cores of the Grace CPU.</figcaption>
   </figure>
 </div>
 
 <section id="speed">
   <span class="label">Speed</span>
-  <h2>144 solves with gradients in 0.19 s on one RTX 5090</h2>
+  <h2>144 solves with gradients in 66 ms on one GH200</h2>
   <div class="numbers">
-    <div class="num"><b>0.19 s</b><span>value and gradient, 144 solves with 578 x 578 layer matrices, complex64</span></div>
-    <div class="num"><b>38×</b><span>or more faster than the other GPU RCWA codes we tested</span></div>
-    <div class="num"><b>2.2e-6</b><span>max error of the zeroth-order transmission</span></div>
-    <div class="num"><b>6.1 GiB</b><span>peak memory</span></div>
+    <div class="num"><b>66 ms</b><span>value and gradient, 144 solves with 578 x 578 layer matrices, complex64</span></div>
+    <div class="num"><b>63×</b><span>or more faster than the other GPU RCWA codes we tested, value and gradient</span></div>
+    <div class="num"><b>6.8e-7</b><span>max error of the zeroth-order transmission</span></div>
+    <div class="num"><b>2.9 GiB</b><span>peak memory</span></div>
   </div>
   <figure class="figure">
-    <img src="assets/speed_comparison.png" width="2300" height="800" alt="Time for 144 solves, value only and value with gradient, for SPECTRA-RCWA, TorchRDIT, fmmax, torcwa, Meent, grcwa, inkstone, rcwa and S4">
-    <figcaption>Time for 144 solves (9 wavelengths x 16 incidence directions, both polarisations, (8, 8) orders, 578 x 578 layer matrices) of a 0.25 µm freeform layer, one RTX 5090. (a) Value only. (b) Value and gradient with respect to all 64 x 64 pattern values. Ratios are against SPECTRA-RCWA on the same problem. S4 was measured on a problem of the same size (0.8 µm layer, 128 x 128 values) on 12 CPU cores; its ratio uses SPECTRA-RCWA's value time there (0.21 s).</figcaption>
+    <img src="assets/speed_comparison.png" width="2300" height="720" alt="Time for 144 solves, value only and value with gradient, for SPECTRA-RCWA, TorchRDIT, fmmax, torcwa, Meent, grcwa, inkstone, rcwa and S4">
+    <figcaption>Time for 144 solves (9 wavelengths x 16 incidence directions, both polarisations, (8, 8) orders, 578 x 578 layer matrices) of a 0.25 µm freeform layer, one GH200. (a) Value only. (b) Value and gradient with respect to all 64 x 64 pattern values. Ratios are against SPECTRA-RCWA on the same problem. S4 was measured on a problem of the same size (0.8 µm layer, 128 x 128 binary values) on the 72 cores of the Grace CPU; its ratio uses SPECTRA-RCWA's value time there (71 ms). Light grey: codes on the CPU.</figcaption>
   </figure>
-  <p class="note">SPECTRA-RCWA 1.6.2, TorchRDIT, fmmax and torcwa in complex64, Meent in complex128 on the RTX 5090; grcwa, inkstone and rcwa in complex128 on 4 CPU threads. Meent, grcwa, inkstone and rcwa were timed on 16 of the 144 solves (one wavelength, all directions) and multiplied by 9: these codes solve one wavelength and direction per call. Error: largest absolute error of the zeroth-order transmission (average of two orthogonal polarisations) over the 144 solves, against a converged complex128 eigendecomposition solution with the Laurent rule and rectangular truncation. SPECTRA-RCWA, TorchRDIT, fmmax, torcwa and Meent (torch) were timed on 2026-11-25 on one machine, the others on 2026-11-23 on another. Codes and versions as installed from PyPI on 2026-11-23, each with its documented API and default settings. The full table is in the <a href="https://github.com/hyoseokp/spectra-rcwa#readme">README</a>, the records in <a href="https://github.com/hyoseokp/spectra-rcwa/tree/main/benchmarks/results">benchmarks/results</a>.</p>
+  <p class="note">SPECTRA-RCWA 1.8.0, TorchRDIT, fmmax and torcwa in complex64, Meent in complex128 on the GH200; grcwa, inkstone and rcwa in complex128 on its Grace CPU. Meent was timed on 16 of the 144 solves (one wavelength, all directions) and multiplied by 9: it solves one wavelength and direction per call. Error: largest absolute error of the zeroth-order transmission (average of two orthogonal polarisations) over the 144 solves, against a converged complex128 eigendecomposition solution with the Laurent rule and rectangular truncation. All were timed on 2026-12-23 on nodes with four GH200, the GPU codes with one GPU and 16 cores of its Grace CPU (SPECTRA-RCWA with 8 threads and all 72 cores available), grcwa, inkstone and rcwa on all 72 cores of a Grace CPU with one process per core. Codes and versions as installed from PyPI on 2026-12-22 and 23, each with its documented API and default settings, apart from the formulation of fmmax. The full table is in the <a href="https://github.com/hyoseokp/spectra-rcwa#readme">README</a>, the records in <a href="https://github.com/hyoseokp/spectra-rcwa/tree/main/benchmarks/results">benchmarks/results</a>.</p>
   <div class="how">
     <div><h3>No eigendecomposition</h3><p>There is no eigensolver, no square root, no branch choice and no P⁻¹.</p></div>
-    <div><h3>One batch</h3><p>All solves of an evaluation go into one batch on the GPU.</p></div>
+    <div><h3>One batch</h3><p>All solves of an evaluation go into one batch on the GPU. For isotropic layers on a recent GPU its matrices are factorised in FP16 on the tensor cores, and the fields are corrected in the precision of the solve (since 1.8.0).</p></div>
     <div><h3>One adjoint field</h3><p>The gradient has neither 1/(λi − λj) nor 1/√λ terms, and a layer order at cutoff (λ near 0) needs no special handling.</p></div>
-    <div><h3>Anisotropic layers</h3><p>3 × 3 permittivity tensors: in-plane anisotropy at the cost of an isotropic layer, full tensors through cos and sinc series of the 4N matrix, still without eigenvectors (since 1.7.0).</p></div>
+    <div><h3>Anisotropic layers</h3><p>3 × 3 permittivity tensors: in-plane anisotropy at 1.1 to 1.2 times the cost of an isotropic layer with FP32 factors from (7, 7) orders on, full tensors through cos and sinc series of the 4N matrix, still without eigenvectors (since 1.7.0).</p></div>
     <div><h3>Complex frequencies</h3><p>Field amplitudes of every order at complex frequencies, as in S4: their poles are the resonances and their Q, found by Newton's method instead of a fit (since 1.7.1).</p></div>
     <div><h3>Cylindrical bands</h3><p>One layer of a lens of annular bands with n-fold symmetry, solved by angular Bloch classes on one sector with radial absorbers, still without an eigendecomposition (experimental).</p></div>
   </div>
@@ -153,7 +153,7 @@ footer{padding-block:28px 40px; border-top:1px solid var(--rule); color:var(--mu
   <h2>Install</h2>
 <pre><code>pip install spectra-rcwa              # or pip install git+https://github.com/hyoseokp/spectra-rcwa
 pip install "spectra-rcwa[mcp]"       # the MCP server for agents</code></pre>
-  <p class="note">torch &gt;= 2.6 and numpy; complex64 on CUDA needs torch &gt;= 2.8. The torch wheel is enough, no CUDA toolkit or <code>CUDA_HOME</code> is needed.</p>
+  <p class="note">torch &gt;= 2.6 and numpy; complex64 on CUDA needs torch &gt;= 2.8, and FP16 factors also a GPU of compute capability 8.0 or newer (RTX 30 series, A100 and later). The torch wheel is enough, no CUDA toolkit or <code>CUDA_HOME</code> is needed.</p>
 </section>
 
 <section id="example">

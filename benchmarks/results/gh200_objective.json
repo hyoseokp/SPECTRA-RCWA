@@ -1,0 +1,74 @@
+{
+ "device": "GH200",
+ "date": "2026-12-23",
+ "machine": {
+  "gpu": "NVIDIA GH200 120GB",
+  "driver": "580.196.11",
+  "torch": "2.10.0a0+b558c986e8.nv25.11",
+  "cpu": "Grace, 72 cores"
+ },
+ "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); one layer of 0.8 um SiN, grey unless named (S4: binary); cutoff: one layer of 0.25 um with an order at cutoff in one solve",
+ "units": "s, ms and GiB; errors: largest relative one of the powers of the detectors, and relative L2 norm for the gradient, against SPECTRA-RCWA in complex128 with FP64 factors",
+ "torcwa": {
+  "version": "0.1.4.2",
+  "statistic": "value: best of 1, single solves as warm-up; value and gradient: one call, single solves as warm-up, with the graph of all solves",
+  "threads": 16,
+  "value_s": 113.86233275197446,
+  "value_grad_s": 123.44852740399074,
+  "peak_gib": 36.12943744659424,
+  "shared_eigendecomposition_value_s": 58.860466168960556,
+  "solve_ms_by_library": {
+   "default": 395.1649779919535,
+   "cusolver": 394.1242430591956,
+   "magma": 487.9854910541326
+  },
+  "one_solve_value_ms": 393.5994600178674,
+  "one_solve_value_grad_ms": 406.0958959162235,
+  "graph_gib_288_times_one_solve": 35.84111022949219,
+  "eig_share": 0.8783326324225946,
+  "inv_share": 0.07508847321349653,
+  "solve_ms_by_threads": {
+   "1": 502.22752895206213,
+   "4": 414.17016100604087,
+   "8": 398.76908098813146,
+   "16": 392.67333899624646
+  },
+  "grey": {
+   "tabs_error": 9.602592620641127e-06,
+   "gradient_error": 0.001659990383312044
+  },
+  "binary": {
+   "tabs_error": 1.6896836137110937e-05,
+   "gradient_error": 0.10652136856686222
+  },
+  "cutoff": {
+   "tabs_error": 1.768697042038741e-05,
+   "gradient_error": 1.04763146110401
+  }
+ },
+ "batched_modal": {
+  "method": "one call of torch.linalg.eig for the layer matrices of all solves, the other operations 48 solves at a time",
+  "statistic": "best of 1, after one value pass that is not counted",
+  "value_s": 51.39192857500166,
+  "value_grad_s": 54.376715454040095,
+  "peak_gib": 4.279827117919922,
+  "grey": {
+   "tabs_error": 6.169599455911086e-06,
+   "gradient_error": 0.000959492348611763
+  }
+ },
+ "s4": {
+  "layer": "binary, 0.8 um",
+  "version": "1.1, github.com/phoebe-p/S4 commit 9569f5e, built without Boost, FFTW and CHOLMOD",
+  "blas": "libopenblasp-r0.3.33.so (OpenBLAS 0.3.33 DYNAMIC_ARCH NO_AFFINITY neoversev2 MAX_THREADS=128), libscipy_openblas64_-0f683016.so (OpenBLAS 0.3.27  USE64BITINT DYNAMIC_ARCH NO_AFFINITY neoversev1 MAX_THREADS=64)",
+  "processes": 72,
+  "threads_per_process": 1,
+  "statistic": "one run of all 144 solves",
+  "value_s": 58.76248193799984,
+  "one_solve_s_all_cores_busy": 28.27355680170149,
+  "one_solve_s_alone": 17.85217314492911,
+  "tabs_error": 0.033817036083347934,
+  "transmission_error": 0.00017099055184077727,
+  "error_source": "three of the solves against torcwa, one in both polarisations and two in one"
+ }
+}

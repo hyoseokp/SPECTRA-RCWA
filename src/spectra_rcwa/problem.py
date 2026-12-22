@@ -465,7 +465,7 @@ def check(problem: dict) -> dict:
                 warnings.append(f"{k} = {v} is metallic: metals converge slowly in the orders, above all in a crossed grating; check convergence_in_orders")
         if anisotropy.kind(list(eps.values())) == "full":
             warnings.append("a permittivity tensor with xz or yz parts: those layers take the 4N route (matrices of twice the size, "
-                            "about 3 times the time of the 2N route without FP16 factors)")
+                            "about twice the time of the 2N route without FP16 factors)")
         incid = problem.get("incidence") or [dict(theta_deg=0.0, phi_deg=0.0)]
         for inc in incid:
             if not 0 <= float(inc.get("theta_deg", 0.0)) < 90:

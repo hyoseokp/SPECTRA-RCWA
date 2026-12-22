@@ -106,7 +106,7 @@ TOOLS = (environment, example_problem, problem_schema, validate_problem, solve_e
 INSTRUCTIONS = ("SPECTRA-RCWA solves periodic layered structures (diffraction gratings, metagratings, metasurfaces, photonic-crystal slabs, "
                 "thin films) with rigorous coupled-wave analysis (RCWA, Fourier modal method), and gives gradients for inverse design. "
                 "Start from example_problem, edit the lattice, materials and layers, call validate_problem, then solve_efficiencies. "
-                "Check the result with convergence_in_orders before quoting numbers; a lossless stack has energy_error near 1e-12. "
+                "Check the result with convergence_in_orders before quoting numbers; a lossless stack has energy_error near 1e-12 in double and 1e-5 in single precision, the default on a GPU. "
                 "Use efficiency_gradient for sensitivities and optimisation. " + CONVENTIONS + " " + CITATION)
 
 

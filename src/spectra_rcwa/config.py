@@ -48,9 +48,10 @@ class SolverConfig:
         adjoint_nodes, adjoint_tol: "entire", complex64: Gauss-Legendre nodes (even) per step of a layer with w h max(k, |eps|^(1/2)) up to 4.5 (in proportion beyond it), and the size of the first
                              term left out of the Taylor series between the planes, for the gradient (:mod:`spectra_rcwa.adjoint`).
         factors:             "entire", on a GPU with tensor cores (Ampere or newer), isotropic layers at a real frequency: "auto" (default) factorises in FP16 and corrects the
-                             field with its defect in FP32, or in FP64 for complex128 (:mod:`spectra_rcwa.mixed`), except for small problems without a gradient and thick layers, which take
-                             less time without; "fp16": at any size and thickness; "fp32": factors in the precision of the solve.  With FP16 factors the steps, series and nodes follow from
-                             the layer: max_step_phase to adjoint_tol above, the inverses and fused_kernels below belong to the other route, which "auto" takes if one of them is changed.
+                             field with its defect in FP32, or in FP64 for complex128 (:mod:`spectra_rcwa.mixed`), except for small problems without a gradient (complex128 on a
+                             data-centre GPU: also with one) and thick layers, which take less time without; "fp16": at any size and thickness; "fp32": factors in the precision of the
+                             solve.  With FP16 factors the steps, series and nodes follow from the layer: max_step_phase to adjoint_tol above, the inverses and fused_kernels below belong
+                             to the other route, which "auto" takes if one of them is changed.
     CUDA / complex64 implementation choices (ignored on CPU or for complex128):
         first_inverse:       "pivlu" (in-house sync-free pivoted LU) or "torch" (torch.linalg.inv).
         block_inverse_from:  DB iterations k >= this use the unpivoted block-recursive inverse

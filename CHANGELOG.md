@@ -1,11 +1,33 @@
 # Changelog
 
-## Unreleased
+## 1.8.0 (2026-12-23)
 
 Added
+* FP16 factors on the tensor cores of the GPU (`spectra_rcwa.mixed`), the default in complex64 and complex128 for isotropic layers at a real frequency on GPUs
+  of compute capability 8.0 or newer (RTX 30 series, A100 and later). The series in A, the S-matrices and their inverses are computed in FP16, with errors of
+  about 1 %, and the fields are corrected with a defect in the precision of the solve that takes products of the permittivity matrices with a few columns. The
+  gradient takes one adjoint field from the same factors. The results are about as accurate as with factors in the precision of the solve.
+* `SolverConfig.factors`: `"auto"` (default) as above, except for small problems without a gradient (in complex128 on a data-centre GPU also with one) and thick layers, which take less time without FP16 factors;
+  `"fp16"`: FP16 factors at any size and thickness; `"fp32"`: factors in the precision of the solve, the route of 1.7. That route also solves what FP16 factors do
+  not cover: the CPU, older GPUs, anisotropic layers, complex frequencies, stacks with a stored layer or a `uniform_block`, `factorization="normal"` in a crossed
+  grating, and solves whose corrections do not converge. `"auto"` takes it as well if one of its own options (`max_step_phase`, `step_inverse` and others) is changed.
 * solvers.json lists the five related solvers (TorchFDTD, SPLG-FDTD, SPECTRA-RCWA, TorchTCAD, SPLGTCAD) with scope, install, MCP command and citation; AGENTS.md points to it.
 
+Changed (value and gradient of 144 solves at (8, 8) orders on a GH200, against `factors="fp32"`)
+* A 0.25 µm layer in complex64 takes 66 ms instead of 203 ms, with a peak memory of 2.9 GiB instead of 6.1.
+* A 0.8 µm layer takes 105 ms instead of 264 ms, with 4.0 GiB instead of 7.1, and the value alone 71 ms instead of 227 ms.
+* In complex128 the 0.8 µm layer takes 0.21 s instead of 0.49 s, with 5.7 GiB instead of 15.7.
+* The kernels are launched through the driver library, which shortens small solves of every route in complex64.
+* TF32 products are turned off inside the solves of the default route, also where `torch.backends.cuda.matmul` allows them, as NVIDIA's containers do. Before, they cost up to
+  8e-2 in the gradient there.
+
 Fixed
+* The gradient with respect to a patterned metal. The Taylor series that carries the fields through a layer was cut off by the permittivities alone, which is too
+  early for a metal: at a ridge of ε = -2 (period 0.7 µm, 600 nm) the relative error of the gradient was 9.5 in complex64 and 5.1e-3 in complex128. The series now
+  grows until its last terms are small, and the errors are 1e-3 and 1e-11.
+* The cuBLAS library is found where torch uses the CUDA of the system, as in NVIDIA's containers.
+* Reading the TF32 setting no longer raises an error after `torch.backends.cuda.matmul.fp32_precision` was set.
+* `solves=` with ever new subsets no longer fills the memory: the constants of old subsets are dropped.
 * The citation of the paper in the README, CITATION.cff, the website and the MCP server names both authors, Hyoseok Park and Yeonsang Park,
   and has the current title on arXiv.
 

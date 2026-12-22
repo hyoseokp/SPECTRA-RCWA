@@ -1,0 +1,371 @@
+{
+ "version": "1.8.0",
+ "device": "GH200",
+ "date": "2026-12-23",
+ "machine": {
+  "gpu": "NVIDIA GH200 120GB",
+  "driver": "580.196.11",
+  "torch": "2.10.0a0+b558c986e8.nv25.11",
+  "cpu": "Grace, 72 cores"
+ },
+ "settings": "SolverConfig(factors=\"fp32\"): factors in the precision of the solve",
+ "layers_problem": "Recursion and doubling with FP32 factors, (8, 8) orders, 540 nm: errors of one ray against complex128 through Gamma with 14 iterations (T, R and A against the recursion in complex128), time and memory per solve of value + gradient for 16 rays in one batch, best of 8 after a warm-up. Below it the same times of one layer and of a stack of two against the thickness.",
+ "layers": {
+  "sin_08": {
+   "recursion": {
+    "steps": 7,
+    "value_error": 2.7457406081426994e-08,
+    "gradient_error": 3.667237711467831e-05,
+    "ms_per_solve": 6.222398245881777,
+    "mib_per_solve": 62.741485595703125,
+    "central_difference": 0.001723137706653721,
+    "gradient_norm": 0.0017231401209364375,
+    "tr_error": 3.742909566395447e-06,
+    "A_x": 1.6614794731140137e-06,
+    "A_y": 3.948807716369629e-06
+   },
+   "doubling": {
+    "steps": 8,
+    "value_error": 9.326790331026791e-08,
+    "gradient_error": 1.086593797599299e-05,
+    "ms_per_solve": 4.304262620280497,
+    "mib_per_solve": 54.167877197265625,
+    "central_difference": 0.0017231377160212278,
+    "gradient_norm": 0.0017231453630346802,
+    "tr_error": 7.701182230479553e-06,
+    "A_x": -1.1920928955078125e-06,
+    "A_y": -7.674098014831543e-06
+   },
+   "reference_A_x": -9.540979117872439e-15,
+   "reference_A_y": -8.18789480661053e-15
+  },
+  "sin_15": {
+   "recursion": {
+    "steps": 13,
+    "value_error": 5.19592473942343e-08,
+    "gradient_error": 4.2223414617170104e-05,
+    "ms_per_solve": 10.741188190877438,
+    "mib_per_solve": 98.42550659179688,
+    "central_difference": 0.003617592581398043,
+    "gradient_norm": 0.0036175948890659216,
+    "tr_error": 1.4359621892667818e-06,
+    "A_x": 1.646578311920166e-06,
+    "A_y": -1.5757977962493896e-06
+   },
+   "doubling": {
+    "steps": 16,
+    "value_error": 2.3499087009604125e-08,
+    "gradient_error": 1.3762588673100556e-05,
+    "ms_per_solve": 4.7618621902074665,
+    "mib_per_solve": 66.45184326171875,
+    "central_difference": 0.003617592586775686,
+    "gradient_norm": 0.0036175787256799846,
+    "tr_error": 4.762920867373843e-06,
+    "A_x": -1.7881393432617188e-06,
+    "A_y": 4.652887582778931e-06
+   },
+   "reference_A_x": -8.805456364058273e-15,
+   "reference_A_y": -1.0824674490095276e-15
+  },
+  "sin_3": {
+   "recursion": {
+    "steps": 25,
+    "value_error": 6.069049646346969e-08,
+    "gradient_error": 3.590101594330989e-05,
+    "ms_per_solve": 19.17155099363299,
+    "mib_per_solve": 170.78524780273438,
+    "central_difference": 0.009454599799330748,
+    "gradient_norm": 0.009454593668766186,
+    "tr_error": 2.595029431007312e-06,
+    "A_x": -1.605600118637085e-06,
+    "A_y": 9.275972843170166e-07
+   },
+   "doubling": {
+    "steps": 32,
+    "value_error": 1.0667221861035414e-08,
+    "gradient_error": 5.54308309642622e-05,
+    "ms_per_solve": 5.4716579397791065,
+    "mib_per_solve": 84.20068359375,
+    "central_difference": 0.009454599785192752,
+    "gradient_norm": 0.009454745223851703,
+    "tr_error": 5.094539350825045e-06,
+    "A_x": -1.5664845705032349e-06,
+    "A_y": 5.278736352920532e-06
+   },
+   "reference_A_x": 2.1420365481361614e-14,
+   "reference_A_y": -5.273559366969494e-16
+  },
+  "si_3": {
+   "recursion": {
+    "steps": 25,
+    "value_error": 5.037217825644945e-08,
+    "gradient_error": 2.937762030629867e-05,
+    "ms_per_solve": 19.642156250483822,
+    "mib_per_solve": 174.9698486328125,
+    "central_difference": 0.005177677785193728,
+    "gradient_norm": 0.005177740017837217,
+    "tr_error": 6.465854798853865e-06,
+    "A_x": 0.7146139591932297,
+    "A_y": 0.7140568420290947
+   },
+   "doubling": {
+    "steps": 32,
+    "value_error": 3.156220607135676e-08,
+    "gradient_error": 3.052674494585956e-05,
+    "ms_per_solve": 5.595663998974487,
+    "mib_per_solve": 87.86285400390625,
+    "central_difference": 0.005177677780997866,
+    "gradient_norm": 0.00517778822407011,
+    "tr_error": 2.3325772963433966e-06,
+    "A_x": 0.7146209552884102,
+    "A_y": 0.7140600457787514
+   },
+   "reference_A_x": 0.7146213000789678,
+   "reference_A_y": 0.7140578181374468
+  }
+ },
+ "largest_complex128_difference": 6.798334739280907e-13,
+ "largest_A_of_the_lossless_layers": 7.674098014831543e-06,
+ "thickness": {
+  "250nm": {
+   "recursion_1_layers": {
+    "steps": 3,
+    "ms_per_solve": 3.4162305601057597,
+    "mib_per_solve": 42.18310546875
+   },
+   "recursion_2_layers": {
+    "steps": 3,
+    "ms_per_solve": 6.498349619505461,
+    "mib_per_solve": 65.87698364257812
+   },
+   "doubling_1_layers": {
+    "steps": 2,
+    "ms_per_solve": 3.444085690716747,
+    "mib_per_solve": 37.094512939453125
+   },
+   "doubling_2_layers": {
+    "steps": 2,
+    "ms_per_solve": 6.031778313627001,
+    "mib_per_solve": 59.538330078125
+   }
+  },
+  "375nm": {
+   "recursion_1_layers": {
+    "steps": 4,
+    "ms_per_solve": 4.127384192543104,
+    "mib_per_solve": 47.28082275390625
+   },
+   "recursion_2_layers": {
+    "steps": 4,
+    "ms_per_solve": 7.929942621558439,
+    "mib_per_solve": 74.80453491210938
+   },
+   "doubling_1_layers": {
+    "steps": 4,
+    "ms_per_solve": 3.7085133808432147,
+    "mib_per_solve": 43.96331787109375
+   },
+   "doubling_2_layers": {
+    "steps": 4,
+    "ms_per_solve": 6.554577812494244,
+    "mib_per_solve": 74.17086791992188
+   }
+  },
+  "500nm": {
+   "recursion_1_layers": {
+    "steps": 5,
+    "ms_per_solve": 4.823272312933113,
+    "mib_per_solve": 52.3785400390625
+   },
+   "recursion_2_layers": {
+    "steps": 5,
+    "ms_per_solve": 9.396712499437854,
+    "mib_per_solve": 84.99996948242188
+   },
+   "doubling_1_layers": {
+    "steps": 4,
+    "ms_per_solve": 3.8934715630603023,
+    "mib_per_solve": 44.52093505859375
+   },
+   "doubling_2_layers": {
+    "steps": 4,
+    "ms_per_solve": 6.97444862453267,
+    "mib_per_solve": 74.72189331054688
+   }
+  },
+  "650nm": {
+   "recursion_1_layers": {
+    "steps": 6,
+    "ms_per_solve": 5.540607751754578,
+    "mib_per_solve": 57.47625732421875
+   },
+   "recursion_2_layers": {
+    "steps": 6,
+    "ms_per_solve": 10.822529620782007,
+    "mib_per_solve": 95.19540405273438
+   },
+   "doubling_1_layers": {
+    "steps": 4,
+    "ms_per_solve": 4.006166003819089,
+    "mib_per_solve": 45.03289794921875
+   },
+   "doubling_2_layers": {
+    "steps": 4,
+    "ms_per_solve": 7.167082556406967,
+    "mib_per_solve": 75.31259155273438
+   }
+  },
+  "800nm": {
+   "recursion_1_layers": {
+    "steps": 7,
+    "ms_per_solve": 6.198719063831959,
+    "mib_per_solve": 62.573974609375
+   },
+   "recursion_2_layers": {
+    "steps": 7,
+    "ms_per_solve": 12.19104861957021,
+    "mib_per_solve": 105.39083862304688
+   },
+   "doubling_1_layers": {
+    "steps": 8,
+    "ms_per_solve": 4.310032440116629,
+    "mib_per_solve": 54.0003662109375
+   },
+   "doubling_2_layers": {
+    "steps": 8,
+    "ms_per_solve": 7.761879875033628,
+    "mib_per_solve": 92.00497436523438
+   }
+  },
+  "1000nm": {
+   "recursion_1_layers": {
+    "steps": 9,
+    "ms_per_solve": 7.499502127757296,
+    "mib_per_solve": 72.7694091796875
+   },
+   "recursion_2_layers": {
+    "steps": 9,
+    "ms_per_solve": 14.715099190652836,
+    "mib_per_solve": 125.78170776367188
+   },
+   "doubling_1_layers": {
+    "steps": 8,
+    "ms_per_solve": 4.392235874547623,
+    "mib_per_solve": 55.0855712890625
+   },
+   "doubling_2_layers": {
+    "steps": 8,
+    "ms_per_solve": 7.924222751171328,
+    "mib_per_solve": 93.05703735351562
+   }
+  },
+  "1250nm": {
+   "recursion_1_layers": {
+    "steps": 11,
+    "ms_per_solve": 8.81577268592082,
+    "mib_per_solve": 82.96484375
+   },
+   "recursion_2_layers": {
+    "steps": 11,
+    "ms_per_solve": 17.34277856303379,
+    "mib_per_solve": 146.17257690429688
+   },
+   "doubling_1_layers": {
+    "steps": 8,
+    "ms_per_solve": 4.492008687520865,
+    "mib_per_solve": 56.211517333984375
+   },
+   "doubling_2_layers": {
+    "steps": 8,
+    "ms_per_solve": 8.13849805854261,
+    "mib_per_solve": 94.12738037109375
+   }
+  },
+  "1500nm": {
+   "recursion_1_layers": {
+    "steps": 14,
+    "ms_per_solve": 10.714739000832196,
+    "mib_per_solve": 98.25799560546875
+   },
+   "recursion_2_layers": {
+    "steps": 14,
+    "ms_per_solve": 21.173422057472635,
+    "mib_per_solve": 176.75888061523438
+   },
+   "doubling_1_layers": {
+    "steps": 16,
+    "ms_per_solve": 4.753988498123363,
+    "mib_per_solve": 66.28433227539062
+   },
+   "doubling_2_layers": {
+    "steps": 16,
+    "ms_per_solve": 8.694032563653309,
+    "mib_per_solve": 111.82223510742188
+   }
+  }
+ },
+ "tf32_problem": "TF32 products in one stage of the route with FP32 factors at a time: errors of six cases against complex128 with FP64 factors, and the time of value + gradient of the 0.8 um layer (grey), 144 solves, best of 8 after a warm-up.",
+ "tf32": {
+  "none": {
+   "value_grad_ms": 266.7434730101377,
+   "worst_gradient_error": 5.543083038725098e-05
+  },
+  "cos_sin": {
+   "value_grad_ms": 242.54487501457334,
+   "worst_gradient_error": 0.008575360711136643
+  },
+  "thin_step": {
+   "value_grad_ms": 256.18002901319414,
+   "worst_gradient_error": 0.08000579146865167
+  },
+  "doubling": {
+   "value_grad_ms": 205.440858961083,
+   "worst_gradient_error": 0.012473538043531929
+  },
+  "below_block": {
+   "value_grad_ms": 254.95158904232085,
+   "worst_gradient_error": 0.0003297736058389283
+  },
+  "inverses": {
+   "value_grad_ms": 253.287608968094,
+   "worst_gradient_error": 0.009634254923802071
+  },
+  "adjoint_planes": {
+   "value_grad_ms": 263.8318529352546,
+   "worst_gradient_error": 0.002024095727995315
+  },
+  "adjoint_integral": {
+   "value_grad_ms": 265.9783129347488,
+   "worst_gradient_error": 0.00024413824175693392
+  },
+  "adjoint_whole": {
+   "value_grad_ms": 259.76682896725833,
+   "worst_gradient_error": 0.0027131426042206357
+  }
+ },
+ "full_tensor_problem": "Value and gradient of one 0.5 um layer of a biaxial crystal tilted out of the plane, 9 solves for both polarisations, (9, 9) orders (4N = 1444), complex64: the gradient from one adjoint field against autograd through the 4N route. Median of 5 calls after two; errors of the gradient against complex128 with the adjoint field.",
+ "anisotropic_adjoint": {
+  "value_grad_ms": 161.1952119274065,
+  "value_grad_ms_all": [
+   161.1952119274065,
+   160.40611790958792,
+   161.23844298999757,
+   160.0336809642613,
+   162.3311450239271
+  ],
+  "peak_gib": 1.7998218536376953,
+  "gradient_rel_l2": 3.49704452984557e-05
+ },
+ "anisotropic_autograd": {
+  "value_grad_ms": 314.21759398654103,
+  "value_grad_ms_all": [
+   314.0015050303191,
+   314.21759398654103,
+   314.61860600393265,
+   314.03548701200634,
+   314.4858420128003
+  ],
+  "peak_gib": 3.808938503265381,
+  "gradient_rel_l2": 3.2860369730546317e-05
+ }
+}
