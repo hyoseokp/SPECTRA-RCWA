@@ -423,7 +423,7 @@ class RCWAForward:
                 torch.backends.cuda.preferred_linalg_library(cfg.linalg_library)
             if self.cdt == torch.complex64 and matfun.tf32_allowed() and not RCWAForward._tf32_warned:
                 RCWAForward._tf32_warned = True
-                warnings.warn("TF32 products are allowed (torch.backends.cuda.matmul): the solves turn them off, but what autograd does behind them costs about 3e-4 in the gradient, "
+                warnings.warn("TF32 products are allowed (torch.backends.cuda.matmul): the solves turn them off, but what backward() does behind them costs 3e-4 to 7e-4 in the gradient, "
                               "and up to 8e-2 without the handwritten backward", stacklevel=3)
         _lincomb.ENABLED = cfg.fused_kernels
 

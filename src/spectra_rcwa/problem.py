@@ -66,7 +66,7 @@ PERMITTIVITY = {"description": "Relative permittivity: a number, [real, imag], o
                                "eps_design and eps_fill may also be anisotropic (x, y, z axes; z is the stacking direction): "
                                "{'tensor': 3 x 3 nested list of permittivities}, {'diagonal': [eps_xx, eps_yy, eps_zz]}, or "
                                "{'uniaxial': {'n_o', 'n_e' (or 'eps_o', 'eps_e'; each a number or {'n', 'k'}), 'axis': [x, y, z] of the optic axis}}. "
-                               "A tensor without xz and yz parts keeps the fast 2N route; a full tensor takes the 4N route (twice the matrix size).",
+                               "A tensor without xz and yz parts keeps the 2N route, without FP16 factors; a full tensor takes the 4N route (twice the matrix size).",
                 "anyOf": SCALAR["anyOf"] + [
                     {"type": "object", "properties": {"tensor": {"type": "array", "minItems": 3, "maxItems": 3,
                                                                  "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": SCALAR}}},
@@ -465,7 +465,7 @@ def check(problem: dict) -> dict:
                 warnings.append(f"{k} = {v} is metallic: metals converge slowly in the orders, above all in a crossed grating; check convergence_in_orders")
         if anisotropy.kind(list(eps.values())) == "full":
             warnings.append("a permittivity tensor with xz or yz parts: those layers take the 4N route (matrices of twice the size, "
-                            "about 3 times the time)")
+                            "about 3 times the time of the 2N route without FP16 factors)")
         incid = problem.get("incidence") or [dict(theta_deg=0.0, phi_deg=0.0)]
         for inc in incid:
             if not 0 <= float(inc.get("theta_deg", 0.0)) < 90:

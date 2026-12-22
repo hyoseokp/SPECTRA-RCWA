@@ -493,9 +493,10 @@ def test_problems_that_auto_takes(dtype, ratio, small, monkeypatch):
 
 @requires_tensor_cores
 def test_thick_layers_take_the_fp32_route(routes):
-    """With "auto", and without an attempt that would count as a failure: layers of more than 8 steps (50 orders times polarisations) or 16 steps (578) on the average."""
-    large = dataclasses.replace(README, density_shape=(64, 64))
-    for stack, cases in ((tiny_stack(), (((1.0,), False), ((40.0,), True), ((40.0, 0.05), True), ((1.0, 0.05), False))), (large, (((2.0,), False), ((6.0,), True)))):
+    """With "auto", and without an attempt that would count as a failure: layers of more than 8 steps (50 orders times polarisations), 18 steps (578) or 68 steps (2178) on the average."""
+    middle, large = dataclasses.replace(README, density_shape=(64, 64)), dataclasses.replace(README, period_um=(0.5, 0.5), density_shape=(80, 80), fourier_orders=(16, 16))
+    for stack, cases in ((tiny_stack(), (((1.0,), False), ((40.0,), True), ((40.0, 0.05), True), ((1.0, 0.05), False))), (middle, (((2.0,), False), ((6.0,), True))),
+                         (large, (((1.5,), False), ((3.0,), True)))):
         fwd, rho = _forward(stack, "auto"), _densities(stack.density_shape, 2).float().cuda().requires_grad_(True)
         for thicknesses, thick in cases:
             routes.clear()
@@ -522,6 +523,17 @@ def test_problems_of_the_fp32_route(name, routes):
     with torch.no_grad():
         fwd.stack_field([(tiny_density().float().cuda(), 0.6)])
     assert "fp16" not in routes
+
+
+@requires_tensor_cores
+def test_changed_options_of_the_fp32_route(routes):
+    """They have no effect on FP16 factors: "auto" takes the route that they are for."""
+    rho = tiny_density().float().cuda().requires_grad_(True)
+    for option in (dict(max_step_phase=2.25), dict(adjoint_tol=1e-6), dict(step_inverse="pivlu")):
+        for factors in ("auto", "fp16"):
+            fwd = RCWAForward(stack=tiny_stack(), rays=RAYS, wavelengths_nm=WL, device="cuda", dtype=C64, config=DEFAULT.replace(factors=factors, **option))
+            fwd.stack_field([(rho, 0.6)])
+    assert routes == ["fp32", "fp16"] * 3
 
 
 @requires_tensor_cores

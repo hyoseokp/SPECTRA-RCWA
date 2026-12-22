@@ -32,6 +32,7 @@ import torch
 from torch.autograd.function import once_differentiable
 
 from . import adjoint, blocks
+from .config import DEFAULT
 from .geometry import BDD, homogeneous_v
 from .matfun import tf32_products
 from .adjoint import MOST_TERMS, _scale
@@ -53,18 +54,23 @@ MOST_REFINEMENTS, TOLERANCE_64, FLOOR_64 = 6, 1e-14, 1e-11                    # 
 TAIL = {C64: 1e-6, C128: 1e-15}                                           # largest size of the last term of the Taylor series, relative to the waves
 SMALL = {C64: 2e8, C128: 1e7}                                             # solves times (2 N)^3 up to which the factors of the FP32 route give a field in less time
 SMALL_64 = 1e9                                                            # the same in complex128 on a GPU with many FP64 units, also for a field with its gradient
-THICK, STEPS = 32, (8, 16)                                                # a layer has at most 2 N / THICK steps within these limits, on the average: the planes of more cost more than the factors save
+STEPS = lambda n2: max(8.0, n2 / 32)                                      # of a layer on the average for 2 N = n2: the planes of more cost more than the factors save
+WAVES = 15.0                                                              # and its thickness in the shortest wavelength inside the material: more of them take more corrections
 SHARE, FEW = 0.5, 8e9                                                     # of a batch that goes to the FP32 route alone, beyond the solves times (2 N)^3 that take it about as long as one does
 ATTEMPTS = 3                                                              # that fail in a row before a solve stays on the FP32 route
 MOST_DIVISIONS = 256                                                      # that a geometry keeps
+OPTIONS = ("max_step_phase", "cos_degree", "cos_theta", "block_from_steps", "block_step_phase", "adjoint_nodes", "adjoint_tol",
+           "layer_inverse", "step_inverse", "top_inverse", "fused_kernels")            # of the configuration, for the FP32 route
 
 
 def fits(fwd, e_all, layers, keep) -> bool:
     """Whether this route solves the stack ``layers`` of :meth:`RCWAForward._through_layers`: isotropic layers at a real frequency on a GPU with tensor cores.
-    ``factors`` = "auto" leaves small problems to the FP32 route: fields without a gradient (``keep``), and in complex128 also with it where the GPU has many FP64 units.
-    Thick layers go there in :func:`_solve`."""
+    ``factors`` = "auto" leaves small problems to the FP32 route: fields without a gradient (``keep``), and in complex128 also with it where the GPU has many FP64 units;
+    and everything if one of its OPTIONS is changed, which would have no effect here.  Thick layers go there in :func:`_solve`."""
     how, g = fwd.config.factors, layers[0][0]
     if how == "fp32" or not e_all.is_cuda or e_all.shape[1] != 2 or g.complex_frequency or not all(isinstance(d, float) and d > 0 for _, d in layers) or not half.available():
+        return False
+    if how == "auto" and any(getattr(fwd.config, k) != getattr(DEFAULT, k) for k in OPTIONS):
         return False
     size = g.kx.shape[0] * (2 * g.kx.shape[1]) ** 3
     if e_all.dtype == C128 and fp64_ratio(e_all.device.index) < 8:
@@ -653,7 +659,7 @@ def _solve(how, e_all, einv_all, layers, keep, eps_range):
     decay = math.sqrt((math.hypot(along, batch.w_max ** 2 * loss) - along) / 2)
     low, high = (math.hypot(k2 + batch.w_max ** 2 * max(0.0, e), batch.w_max ** 2 * loss) for k2, e in ((batch.k_max ** 2, -low), (0.0, high)))
     divisions = [batch.division(d, -low, high, decay) for _, d in layers]
-    if how == "auto" and sum(s.count for s in divisions) > len(layers) * min(max(STEPS[0], 2 * batch.n / THICK), STEPS[1]):
+    if how == "auto" and (sum(s.count for s in divisions) > len(layers) * STEPS(2 * batch.n) or math.sqrt(high) * sum(d for _, d in layers) > 2 * math.pi * WAVES * len(layers)):
         return None
     rows = [q.lam_index[batch.order][::batch.r] for q, _ in layers]
     system = System(batch, [Layer(batch, s, e_all[i], einv_all[i], keep) for i, s in zip(rows, divisions)])
