@@ -1,0 +1,158 @@
+{
+ "version": "1.6.2",
+ "device": "GH200",
+ "date": "2026-12-23",
+ "machine": {
+  "gpu": "NVIDIA GH200 120GB",
+  "driver": "580.196.11",
+  "power_limit_w": 900.0,
+  "torch": "2.10.0a0+b558c986e8.nv25.11",
+  "python": "3.12.3",
+  "cpu": "Grace, 72 cores",
+  "cpu_threads": 8
+ },
+ "settings": "the default of version 1.6.2 (class ColorRouterForward): factors in the precision of the solve; torch.backends.cuda.matmul.allow_tf32 = False",
+ "units": "times in s or ms, memory in GiB of GPU memory allocated at the peak, errors against complex128 with FP64 factors (T00 of compare_..: against a complex128 eigendecomposition)",
+ "cases": {
+  "compare_025um": {
+   "problem": "the problem of compare_other_rcwa.py: 144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 64 x 64 values, period 1.2 um, layer of 0.25 um",
+   "value_s": 0.18432109302375466,
+   "value_grad_s": 0.20526399603113532,
+   "peak_gib": 6.116551399230957,
+   "t00_error": 2.0349539057162858e-06,
+   "gradient_error": 4.718772441475893e-07,
+   "statistic": "median of the first 5"
+  },
+  "compare_1um": {
+   "problem": "the problem of compare_other_rcwa.py: 144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 64 x 64 values, period 1.2 um, layer of 1 um",
+   "value_s": 0.26393775292672217,
+   "value_grad_s": 0.30732677807100117,
+   "peak_gib": 8.775686264038086,
+   "t00_error": 3.63011426790516e-06,
+   "gradient_error": 3.0088863586219775e-06,
+   "statistic": "median of the first 5"
+  },
+  "layer08_grey": {
+   "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); grey layer of 0.8 um",
+   "value_s": 0.23532554204575717,
+   "value_grad_s": 0.2697707980405539,
+   "peak_gib": 7.069674968719482,
+   "tabs_error": 3.873989741207321e-06,
+   "value_error": 8.787669569798595e-08,
+   "gradient_error": 2.3320074504701253e-06,
+   "statistic": "best of the first 4"
+  },
+  "layer08_binary": {
+   "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); binary layer of 0.8 um",
+   "value_s": 0.2510798289440572,
+   "value_grad_s": 0.2841583740664646,
+   "peak_gib": 7.069674968719482,
+   "tabs_error": 3.128435282300877e-06,
+   "value_error": 3.629061917642673e-08,
+   "gradient_error": 7.725296073320621e-06,
+   "statistic": "best of the first 4"
+  },
+  "cutoff": {
+   "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); one layer of 0.25 um of an 8-layer SiN/SiO2 design, with an order at cutoff in one solve",
+   "value_s": 0.15914671693462878,
+   "value_grad_s": 0.18726620497182012,
+   "peak_gib": 5.42557954788208,
+   "tabs_error": 1.2950532364546192e-06,
+   "value_error": 1.9538634821181233e-07,
+   "gradient_error": 2.682237949778327e-05,
+   "central_difference": 0.0006654704565178803,
+   "gradient_norm": 0.0006654625188638715,
+   "statistic": "best of the first 4"
+  },
+  "complex128": {
+   "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex128, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); grey layer of 0.8 um",
+   "value_s": 0.44197074498515576,
+   "value_grad_s": 0.5019256479572505,
+   "peak_gib": 15.670080184936523,
+   "tabs_error": 1.0168725321964546e-15,
+   "value_error": 4.440892098500626e-16,
+   "gradient_error": 2.2973725886029625e-15,
+   "statistic": "best of the first 4"
+  },
+  "single_578": {
+   "problem": "one wavelength and direction, both polarisations, complex64: the pillar_array example at (8, 8) orders, through the JSON interface",
+   "value_ms": 26.253654970787466,
+   "value_grad_ms": 57.27744195610285,
+   "error": 6.1913647947942074e-06,
+   "layer_matrix": 578,
+   "statistic": "best of the first 15"
+  },
+  "single_162": {
+   "problem": "the same at (4, 4) orders",
+   "value_ms": 16.500920057296753,
+   "value_grad_ms": 43.52847300469875,
+   "error": 1.8383099439078787e-06,
+   "layer_matrix": 162,
+   "statistic": "best of the first 15"
+  },
+  "single_1250": {
+   "problem": "the same at (12, 12) orders",
+   "value_ms": 62.507718917913735,
+   "value_grad_ms": 92.97846502158791,
+   "error": 9.114201139637235e-06,
+   "layer_matrix": 1250,
+   "statistic": "best of the first 15"
+  },
+  "single_2178": {
+   "problem": "the same at (16, 16) orders",
+   "value_ms": 168.11553901061416,
+   "value_grad_ms": 201.81265391875058,
+   "error": 1.5284294502093676e-05,
+   "layer_matrix": 2178,
+   "statistic": "best of the first 15"
+  },
+  "single_578_objective": {
+   "problem": "one wavelength and direction of layer08_grey, both polarisations",
+   "value_ms": 17.03408802859485,
+   "value_grad_ms": 42.91012301109731,
+   "statistic": "best of the first 3"
+  },
+  "stack2um_1layers": {
+   "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); 2 um of the grey layer cut in 1 layers, one batch",
+   "value_grad_s": 0.33959334704559296,
+   "peak_gib": 9.062794208526611,
+   "statistic": "best of the first 3"
+  },
+  "stack2um_2layers": {
+   "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); 2 um of the grey layer cut in 2 layers, one batch",
+   "value_grad_s": 0.5484149469994009,
+   "peak_gib": 12.532764434814453,
+   "statistic": "best of the first 3"
+  },
+  "stack2um_4layers": {
+   "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); 2 um of the grey layer cut in 4 layers, one batch",
+   "value_grad_s": 0.9024292430840433,
+   "peak_gib": 18.495913982391357,
+   "statistic": "best of the first 3"
+  },
+  "stack2um_8layers": {
+   "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); 2 um of the grey layer cut in 8 layers, one batch",
+   "value_grad_s": 1.494513885001652,
+   "peak_gib": 28.064151763916016,
+   "statistic": "best of the first 3"
+  },
+  "stack8_144": {
+   "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); the 8-layer design of 0.25 um per layer, one batch",
+   "value_grad_s": 1.4929159199818969,
+   "peak_gib": 28.064151763916016,
+   "statistic": "best of the first 3"
+  },
+  "stack8_16rays": {
+   "problem": "the 8-layer design, 16 directions at 420 nm, random weights on the powers of the quadrants",
+   "value_grad_s": 0.42600793298333883,
+   "peak_gib": 3.171614170074463,
+   "value_error": 8.107882584651449e-06,
+   "gradient_error": 3.21362731560773e-05,
+   "statistic": "best of the first 2"
+  },
+  "mirrors": {
+   "problem": "the 8-layer design, 144 solves: largest relative difference of the powers between the design and its three exact mirrors",
+   "tabs_error": 4.1681341972486146e-06
+  }
+ }
+}

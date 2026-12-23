@@ -9,13 +9,13 @@ substrate reflect with rho_i and rho_o.
 
 Factors, in FP16 on the tensor cores (:mod:`spectra_rcwa.kernels.half`).  Polynomials in A = P Q give C, S and G of half a step; the S-matrix of the step seen from its middle
 plane, where the parts that are even and odd in z separate, so that nothing cancels; doublings (:mod:`spectra_rcwa.blocks`).  The last doubling of a layer and the
-layers of a stack are joined from both ends of the stack to its middle, for the two incident waves only.  Every matrix inverted is close to a well-conditioned one: no pivoting.
+layers of a stack are joined from both ends of the stack to its middle, for the two incident waves only.  The matrices are inverted without pivoting.
 
 Defect, in full precision (:mod:`spectra_rcwa.kernels.planes`).  A Taylor series in P and Q continues the field from every plane to the middle of the steps on both sides.  That takes
 products of the permittivity matrices with a few columns, once for all rays of a wavelength.
 
 Corrections.  The factors turn the jumps, as sources in the middle of the steps, into a correction of the waves, and the iterates are combined with the smallest remaining
-correction (GMRES).  Each correction reduces the error 30 to 100 times, and 3 to 10 times in thick layers of high index, in metals and near a resonance.  The solve stops when the
+correction (GMRES).  Each correction reduces the error 10 to 200 times in most problems, and less in some thick layers, in some metals and near a resonance.  The solve stops when the
 next one is predicted to be below TOLERANCE and the defect has become as small.  The solves of a batch that do not get there, near a sharp resonance for example, go to the FP32 route
 (:mod:`spectra_rcwa.adjoint`), and all of the batch if they are many or the batch is small.  In complex128 the result is corrected further with the defect in FP64.
 The defect takes time in proportion to the number of steps, the factors to its logarithm: stacks with many steps per layer take the FP32 route as well.
@@ -52,9 +52,9 @@ LEVEL, SHRUNK = 1e-5, 1e-3                                                # and 
 FLOOR_INNER, SLOWEST = 1e-3, 0.1                                          # of waves that the defect in FP64 corrects further: the same, and the size from which they are given up
 MOST_REFINEMENTS, TOLERANCE_64, FLOOR_64 = 6, 1e-14, 1e-11                    # the same for the corrections with the defect in FP64
 TAIL = {C64: 1e-6, C128: 1e-15}                                           # largest size of the last term of the Taylor series, relative to the waves
-SMALL = {C64: 2e8, C128: 1e7}                                             # solves times (2 N)^3 up to which the factors of the FP32 route give a field in less time
+SMALL = {C64: 2e8, C128: 1e7}                                             # solves times (2 N)^3 up to which the factors of the FP32 route mostly give a field in less time
 SMALL_64 = 1e9                                                            # the same in complex128 on a GPU with many FP64 units, also for a field with its gradient
-STEPS = lambda n2: max(8.0, n2 / 32)                                      # of a layer on the average for 2 N = n2: the planes of more cost more than the factors save
+STEPS = lambda n2: max(8.0, n2 / 32)                                      # of a layer on the average for 2 N = n2: on a GH200 the planes of more steps mostly cost more than the factors save
 WAVES = 15.0                                                              # and its thickness in the shortest wavelength inside the material: more of them take more corrections
 SHARE, FEW = 0.5, 8e9                                                     # of a batch that goes to the FP32 route alone, beyond the solves times (2 N)^3 that take it about as long as one does
 ATTEMPTS = 3                                                              # that fail in a row before a solve stays on the FP32 route

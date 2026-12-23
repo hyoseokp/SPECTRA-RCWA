@@ -94,6 +94,7 @@ def main():
                        error_c64=float(torch.cat(((t32.double() - t64).abs(), (q32.double() - q64).abs())).max()),
                        energy_c128=float((t64.sum(1) + q64.sum(1) - 1).abs().max()))
             if name == "full":
+                torch.backends.cuda.preferred_linalg_library("default")         # the solves above may have selected MAGMA
                 for dtype, key, rr in ((torch.complex64, "eig_c64_ms", r32), (torch.complex128, "eig_c128_ms", r64)):
                     ff = f64 if dtype == torch.complex64 else f128
                     with torch.no_grad():

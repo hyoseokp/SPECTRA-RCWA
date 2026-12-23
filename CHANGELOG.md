@@ -7,7 +7,7 @@ Added
   of compute capability 8.0 or newer (RTX 30 series, A100 and later). The series in A, the S-matrices and their inverses are computed in FP16, with errors of
   about 1 %, and the fields are corrected with a defect in the precision of the solve that takes products of the permittivity matrices with a few columns. The
   gradient takes one adjoint field from the same factors. The results are about as accurate as with factors in the precision of the solve.
-* `SolverConfig.factors`: `"auto"` (default) as above, except for small problems without a gradient (in complex128 on a data-centre GPU also with one) and thick layers, which take less time without FP16 factors;
+* `SolverConfig.factors`: `"auto"` (default) as above, except for small problems without a gradient (in complex128 on a GPU with many FP64 units also with one) and thick layers, which on a GH200 mostly take less time without FP16 factors;
   `"fp16"`: FP16 factors at any size and thickness; `"fp32"`: factors in the precision of the solve, the route of 1.7. That route also solves what FP16 factors do
   not cover: the CPU, older GPUs, anisotropic layers, complex frequencies, stacks with a stored layer or a `uniform_block`, `factorization="normal"` in a crossed
   grating, and solves whose corrections do not converge. `"auto"` takes it as well if one of its own options (`max_step_phase`, `step_inverse` and others) is changed.

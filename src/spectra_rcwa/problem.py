@@ -94,7 +94,7 @@ SCHEMA = {
                        "Default auto: rectangular at 90 degrees, circular otherwise (a hexagonal pattern keeps its symmetry only in the circular one)."},
         "factorization": {"enum": ["auto", "laurent", "li", "normal"],
                           "description": "How the in-plane permittivity is truncated. auto (default): Li's rule for a 1D grating, Laurent's for a crossed one. "
-                          "normal: for crossed gratings of high index or metal, far fewer orders for the same error. li: 90 degrees and rectangular orders only."},
+                          "normal: for crossed gratings of high index or metal, usually far fewer orders for the same error. li: 90 degrees and rectangular orders only."},
         "fourier_orders": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2,
                            "description": "Orders kept along x and y: (2M + 1)(2N + 1) orders, layer matrices of twice that size. [M, 0] is a 1D grating. Check convergence by raising them."},
         "wavelengths_nm": {"type": "array", "items": {"type": "number"}},
@@ -465,7 +465,7 @@ def check(problem: dict) -> dict:
                 warnings.append(f"{k} = {v} is metallic: metals converge slowly in the orders, above all in a crossed grating; check convergence_in_orders")
         if anisotropy.kind(list(eps.values())) == "full":
             warnings.append("a permittivity tensor with xz or yz parts: those layers take the 4N route (matrices of twice the size, "
-                            "about twice the time of the 2N route without FP16 factors)")
+                            "two to three times the time of the 2N route without FP16 factors at (9, 9) orders)")
         incid = problem.get("incidence") or [dict(theta_deg=0.0, phi_deg=0.0)]
         for inc in incid:
             if not 0 <= float(inc.get("theta_deg", 0.0)) < 90:

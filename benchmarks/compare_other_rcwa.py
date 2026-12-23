@@ -188,7 +188,7 @@ def meent_code(wls, incs, orders, thick, dev, backend="torch"):
     else:
         import jax
         import jax.numpy as jnp
-        mee = meent.call_mee(backend=1, **common)
+        mee = meent.call_mee(backend=1, device=1 if dev == "cuda" else 0, **common)
         fdt = jnp.float64 if jax.config.jax_enable_x64 else jnp.float32
 
         def t00_one(rho_j, w, t, p):
@@ -314,7 +314,7 @@ def inkstone_code(wls, incs, orders, thick, dev):
                 out.append(tt / 2)
         return np.asarray(out)
     meta = dict(version=version("inkstone"), precision="complex128", gradient="none",
-                formulation="exact Fourier series of pixel rectangles (no grid input), circular truncation (num_g 289)",
+                formulation="Fourier series of pixel rectangles with inkstone's default Gibbs correction (no grid input), circular truncation (num_g 289)",
                 loop="one solve per wavelength and direction")
     return val, None, meta
 

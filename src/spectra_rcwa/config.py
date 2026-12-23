@@ -20,7 +20,7 @@ class SolverConfig:
                              uniformly faster: on a silicon pillar each is ahead for different orders).
                              "normal": [[1/eps]]^-1 for the field across the edges and [[eps]] for the field along them, from a smooth normal
                              tensor of the pattern (:mod:`spectra_rcwa.normals`); as "li" for a 1D grating.  A crossed grating of high index then
-                             needs far fewer orders: on a silicon pillar 226 x 226 matrices have less error than Laurent's 3586 x 3586.
+                             usually needs far fewer orders: on a silicon pillar 226 x 226 matrices have less error than Laurent's 3586 x 3586.
     Matrix square root (scaled Denman-Beavers, product form):
         db_iters:            number of DB iterations (each costs one batched inverse).
         db_scaled:           how many of them use norm scaling (the first ``db_scaled``).
@@ -49,10 +49,10 @@ class SolverConfig:
                              term left out of the Taylor series between the planes, for the gradient (:mod:`spectra_rcwa.adjoint`).
         factors:             "entire", on a GPU with tensor cores (Ampere or newer), isotropic layers at a real frequency: "auto" (default) factorises in FP16 and corrects the
                              field with its defect in FP32, or in FP64 for complex128 (:mod:`spectra_rcwa.mixed`), except for small problems without a gradient (complex128 on a
-                             data-centre GPU: also with one) and thick layers, which take less time without; "fp16": at any size and thickness; "fp32": factors in the precision of the
+                             GPU with many FP64 units: also with one) and thick layers, which on a GH200 mostly take less time without; "fp16": at any size and thickness; "fp32": factors in the precision of the
                              solve.  With FP16 factors the steps, series and nodes follow from the layer: max_step_phase to adjoint_tol above, the inverses and fused_kernels below belong
                              to the other route, which "auto" takes if one of them is changed.
-    CUDA / complex64 implementation choices (ignored on CPU or for complex128):
+    Implementation choices for complex64 on CUDA (handwritten_backward: on any device in any precision; linalg_library: on CUDA in any precision):
         first_inverse:       "pivlu" (in-house sync-free pivoted LU) or "torch" (torch.linalg.inv).
         block_inverse_from:  DB iterations k >= this use the unpivoted block-recursive inverse
                              (all GEMMs).  The early iterates (M close to A) need pivoting.

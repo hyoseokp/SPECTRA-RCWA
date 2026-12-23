@@ -204,7 +204,7 @@
   "name": "Meent (JAX)",
   "thickness_um": 0.25,
   "version": "0.13.2",
-  "device": "RTX 5090",
+  "device": "CPU",
   "precision": "complex128",
   "gradient": "jax autodiff",
   "value_s": 118.05647737160325,
@@ -217,14 +217,15 @@
   "peak_host_gib": 5.499965667724609,
   "formulation": "Li inverse rule (fourier_type 0, enhanced_dfs), rectangular truncation, ETM (TMM)",
   "first_call_s": 16.237798655871302,
-  "machine": "Ryzen 9 7950X, 2026-11-23"
+  "machine": "Ryzen 9 7950X, 2026-11-23",
+  "note": "Meent's JAX backend runs on the CPU unless device=1 is given, which this run did not do"
  },
  {
   "code": "meent_jax",
   "name": "Meent (JAX)",
   "thickness_um": 1.0,
   "version": "0.13.2",
-  "device": "RTX 5090",
+  "device": "CPU",
   "precision": "complex128",
   "gradient": "jax autodiff",
   "value_s": 116.51604843651876,
@@ -237,7 +238,8 @@
   "peak_host_gib": 5.95294189453125,
   "formulation": "Li inverse rule (fourier_type 0, enhanced_dfs), rectangular truncation, ETM (TMM)",
   "first_call_s": 16.289733472745866,
-  "machine": "Ryzen 9 7950X, 2026-11-23"
+  "machine": "Ryzen 9 7950X, 2026-11-23",
+  "note": "Meent's JAX backend runs on the CPU unless device=1 is given, which this run did not do"
  },
  {
   "code": "grcwa",
@@ -275,7 +277,7 @@
   "error_source": "local CPU, 144 solves (same code, complex128)",
   "peak_gpu_gib": null,
   "peak_host_gib": 0.9992256164550781,
-  "formulation": "exact Fourier series of pixel rectangles (no grid input), circular truncation (num_g 289)",
+  "formulation": "Fourier series of pixel rectangles with inkstone's default Gibbs correction (no grid input), circular truncation (num_g 289)",
   "first_call_s": 28.212550226133317,
   "machine": "Ryzen 9 7950X, 2026-11-23"
  },

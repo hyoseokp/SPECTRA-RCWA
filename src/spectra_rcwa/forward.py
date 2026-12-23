@@ -14,7 +14,7 @@ With e' = i w P h and h' = i w Q e (z downward), a step h of a layer needs only 
 
     D = (C - i S K)^-1,   e(h) = D e(0),   Y_top = (Y + Q (G K - i S)) D
 
-There is no eigenvector, no square root, no branch and no P^-1, so nothing is singular at an order at cutoff.  An evanescent
+The layers need no eigenvector, no square root, no branch and no P^-1, so nothing in them is singular at an order at cutoff.  An evanescent
 order makes C and S large, so a layer is cut in steps with w h max(k) at most SolverConfig.max_step_phase; a thick layer goes through its
 S-matrix, built by doubling one step (:mod:`spectra_rcwa.blocks`), which also can be stored and reused.  On a GPU with tensor cores these
 matrices are made in FP16 and the fields corrected in the precision of the solve (:mod:`spectra_rcwa.mixed`).  The gradient comes from one
@@ -423,8 +423,8 @@ class RCWAForward:
                 torch.backends.cuda.preferred_linalg_library(cfg.linalg_library)
             if self.cdt == torch.complex64 and matfun.tf32_allowed() and not RCWAForward._tf32_warned:
                 RCWAForward._tf32_warned = True
-                warnings.warn("TF32 products are allowed (torch.backends.cuda.matmul): the solves turn them off, but what backward() does behind them costs 2e-4 to 7e-4 in the gradient, "
-                              "and up to 8e-2 without the handwritten backward", stacklevel=3)
+                warnings.warn("TF32 products are allowed (torch.backends.cuda.matmul): the solves turn them off, but what backward() does behind them costs up to about 1e-3 in the gradient, "
+                              "and more without the handwritten backward", stacklevel=3)
         _lincomb.ENABLED = cfg.fused_kernels
 
     @staticmethod

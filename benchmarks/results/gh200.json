@@ -782,11 +782,12 @@
    "auto": {
     "value_ms": 17.22755201626569,
     "value_grad_ms": 33.69477699743584,
-    "eigendecomposition_value_ms": 273.7283849855885,
+    "eigendecomposition_value_ms": 228.79554505925626,
     "error": 1.0435401853636783e-05,
     "layer_matrix": 196,
     "route": "fp32",
-    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1"
+    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1",
+    "eigendecomposition_torch": "2.16.0+cu132"
    }
   },
   "aniso_full_242": {
@@ -794,11 +795,12 @@
    "auto": {
     "value_ms": 29.441779479384422,
     "value_grad_ms": 49.17816194938496,
-    "eigendecomposition_value_ms": 2052.9025030555204,
+    "eigendecomposition_value_ms": 570.2629750594497,
     "error": 2.042589856088295e-05,
     "layer_matrix": 484,
     "route": "fp32",
-    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1"
+    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1",
+    "eigendecomposition_torch": "2.16.0+cu132"
    }
   },
   "aniso_full_450": {
@@ -806,11 +808,12 @@
    "auto": {
     "value_ms": 50.140530976932496,
     "value_grad_ms": 73.35409650113434,
-    "eigendecomposition_value_ms": 9803.51991194766,
+    "eigendecomposition_value_ms": 1173.2468429254368,
     "error": 1.7653603979761456e-05,
     "layer_matrix": 900,
     "route": "fp32",
-    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1"
+    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1",
+    "eigendecomposition_torch": "2.16.0+cu132"
    }
   },
   "aniso_full_722": {
@@ -818,11 +821,12 @@
    "auto": {
     "value_ms": 125.97627402283251,
     "value_grad_ms": 157.71681105252355,
-    "eigendecomposition_value_ms": 31761.0213420121,
+    "eigendecomposition_value_ms": 2224.860704038292,
     "error": 4.086020180216199e-05,
     "layer_matrix": 1444,
     "route": "fp32",
-    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1"
+    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1",
+    "eigendecomposition_torch": "2.16.0+cu132"
    }
   }
  }

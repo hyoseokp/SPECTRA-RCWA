@@ -95,7 +95,7 @@ def fig_stages():
 def fig_single():
     """Value + gradient per polarisation: 288 of them make an evaluation."""
     ours = GH["cases"]
-    rows = [("torcwa, one solve", OBJECTIVE["torcwa"]["one_solve_value_grad_ms"], GREY_C), ("this work, one solve", ours["single_578_objective"]["auto"]["value_grad_ms"] / 2, BLUE),
+    rows = [("torcwa, average of 144 solves", OBJECTIVE["torcwa"]["one_solve_value_grad_ms"] / 2, GREY_C), ("this work, one solve", ours["single_578_objective"]["auto"]["value_grad_ms"] / 2, BLUE),
             ("this work, 144 solves in one batch", ours["layer08_grey"]["auto"]["value_grad_s"] / 288 * 1e3, BLUE)]
     fig, ax = plt.subplots(figsize=(6.4, 2.0))
     y = list(range(len(rows)))[::-1]
