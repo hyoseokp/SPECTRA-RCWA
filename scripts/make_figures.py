@@ -1,6 +1,6 @@
 """Render the README figures and tables from the benchmark JSON files.
 
-Reads only benchmarks/results/gh200.json for this work and gh200_objective.json for torcwa; writes docs/figures/*.png and *.svg.
+Reads only benchmarks/results/gh200.json, and gh200_objective.json for the comparison with torcwa; writes docs/figures/*.png and *.svg.
 No number is typed in here.
 
 usage: python scripts/make_figures.py
@@ -94,9 +94,9 @@ def fig_stages():
 # -------------------------------------------------------------------------------------- single solve
 def fig_single():
     """Value + gradient per polarisation: 288 of them make an evaluation."""
-    ours = GH["cases"]
-    rows = [("torcwa, average of 144 solves", OBJECTIVE["torcwa"]["one_solve_value_grad_ms"] / 2, GREY_C), ("this work, one solve", ours["single_578_objective"]["auto"]["value_grad_ms"] / 2, BLUE),
-            ("this work, 144 solves in one batch", ours["layer08_grey"]["auto"]["value_grad_s"] / 288 * 1e3, BLUE)]
+    ours = OBJECTIVE["this_work"]
+    rows = [("torcwa, average of 144 solves", OBJECTIVE["torcwa"]["one_solve_value_grad_ms"] / 2, GREY_C), ("this work, one solve", ours["one_solve_value_grad_ms"] / 2, BLUE),
+            ("this work, 144 solves in one batch", ours["value_grad_s"] / 288 * 1e3, BLUE)]
     fig, ax = plt.subplots(figsize=(6.4, 2.0))
     y = list(range(len(rows)))[::-1]
     top = rows[0][1]

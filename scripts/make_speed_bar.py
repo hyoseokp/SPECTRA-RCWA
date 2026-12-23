@@ -1,6 +1,6 @@
 """README speed figure: 144 solves with 578 x 578 layer matrices, 0.25 um layer, on one GH200, read from benchmarks/results: this work from gh200.json, the other codes from
 other_rcwa_gh200.json (each at its fastest setting), S4 from gh200_objective.json.
-(a) value, every code; (b) value and gradient, the differentiable codes. Ratios against the first bar, this work, on the same problem (for S4 its case layer08_binary).
+(a) value, every code; (b) value and gradient, the differentiable codes. Ratios against the first bar, this work, on the same problem (for S4 the binary layer of gh200_objective.json).
 Writes docs/figures/speed_comparison.png and .svg.   usage: python scripts/make_speed_bar.py"""
 import json
 from pathlib import Path
@@ -38,7 +38,7 @@ def panel(ax, key):
         ax.barh(y, t, color=BLUE if ours else LIGHT if "CPU" in r["device"] else GREY, height=0.62)
         lab = f"{t:.3f} s" if t < 0.0995 else f"{t:.2f} s" if t < 1 else f"{t:.1f} s" if t < 100 else f"{t:.0f} s"
         if y > 0:
-            base = gh["cases"]["layer08_binary"]["auto"] if r["code"] == "s4" else rows[0]
+            base = objective["this_work"]["binary"] if r["code"] == "s4" else rows[0]
             ratio = float(f"{t / base[key]:.2g}")
             lab += f"  ({ratio:.1f}x)" if ratio < 10 else f"  ({ratio:,.0f}x)"
         ax.text(t * 1.2, y, lab, va="center_baseline", fontsize=9, fontweight="bold" if ours else "normal")
