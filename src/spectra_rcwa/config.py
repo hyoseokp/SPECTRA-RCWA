@@ -65,7 +65,7 @@ class SolverConfig:
         handwritten_backward: "entire": the gradient from one adjoint field (:mod:`spectra_rcwa.adjoint`), no graph, any dtype; False: autograd.  Routes through Gamma, complex64
                              on CUDA: hand-written backward for the DB steps and the exp squarings.
         tf32_squaring_backward: run the backward of the exp squarings on TF32 tensor cores.
-        linalg_library:      torch.backends.cuda.preferred_linalg_library for remaining torch.linalg calls.
+        linalg_library:      torch.backends.cuda.preferred_linalg_library for remaining torch.linalg calls; "magma" only where torch has it and is older than 2.11, "": not set.
     """
 
     factorization: str = "auto"

@@ -198,6 +198,18 @@ def test_exact_frequency_and_rayleigh_point():
     assert abs(float((grad * v).sum()) - fd) < 1e-6 * max(abs(fd), 1e-3)
 
 
+@pytest.mark.parametrize("built_with, version, selected", [(True, "2.10.0+cu130", ["magma"]), (False, "2.10.0+cu130", []), (True, "2.11.0+cu130", [])])
+def test_magma_is_selected_only_where_it_is_right(built_with, version, selected, monkeypatch):
+    """Selecting it raises in a torch built without it, as the CUDA wheels for Arm, and breaks torch.linalg.svd on CUDA in torch 2.11 to 2.16."""
+    calls, fwd = [], _make(tiny_stack())
+    monkeypatch.setattr(torch.cuda, "has_magma", built_with)
+    monkeypatch.setattr(torch, "__version__", version)
+    monkeypatch.setattr(torch.backends.cuda, "preferred_linalg_library", calls.append)
+    fwd.device = torch.device("cuda")
+    fwd._prepare()
+    assert calls == selected
+
+
 def test_permittivity_matrices():
     stack = tiny_stack()
     fwd = _make(stack, rays=RAYS[:2])

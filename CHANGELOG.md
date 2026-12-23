@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.1 (2026-12-23)
+
+Fixed
+* On a GPU with a torch that is built without MAGMA, as PyTorch's CUDA wheels for Arm are, every solve stopped with "Cannot set preferred backend to MAGMA". MAGMA is now selected only
+  where torch has it and is older than 2.11. With torch 2.11 to 2.16, `torch.linalg.svd` on CUDA could return a wrong Vh, or raise, after a solve had selected it.
+
 ## 1.8.0 (2026-12-23)
 
 Added

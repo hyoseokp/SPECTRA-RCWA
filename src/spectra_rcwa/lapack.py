@@ -4,7 +4,8 @@ After torch.set_num_threads with more than one thread, torch with MKL on Windows
 or raises, from the LU factorization of a CPU batch of matrices of 150 and more.  One matrix at a time it is right, and the threads then
 run inside each factorization.  Whether set_num_threads was called cannot be seen, so a CPU batch of matrices of SPLIT_FROM
 and more is taken one matrix at a time whenever torch has more than one thread; smaller matrices, one thread and CUDA go
-to torch as they are.  On CUDA the inverses run in cuSOLVER, except for a batch of complex128 matrices, where MAGMA is faster.
+to torch as they are.  On CUDA the inverses run in cuSOLVER, except for a batch of complex128 matrices, which is left to the library
+selected for the process: MAGMA, which is faster, if :func:`has_magma`.
 """
 from __future__ import annotations
 
@@ -13,6 +14,11 @@ import contextlib
 import torch
 
 SPLIT_FROM = 128
+
+
+def has_magma() -> bool:
+    """Whether the solver may select MAGMA: torch has it (the CUDA wheels for Arm do not) and is older than 2.11.  In 2.11 to 2.16, torch.linalg.svd on CUDA can return a wrong Vh or raise while MAGMA is selected."""
+    return torch.cuda.has_magma and tuple(map(int, torch.__version__.split(".")[:2])) < (2, 11)
 
 
 @contextlib.contextmanager

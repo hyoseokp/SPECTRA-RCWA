@@ -419,7 +419,7 @@ class RCWAForward:
         """Process-wide settings that the kernels and the remaining torch.linalg calls run with."""
         cfg = self.config
         if self.device.type == "cuda":
-            if cfg.linalg_library:
+            if cfg.linalg_library and (cfg.linalg_library != "magma" or lapack.has_magma()):
                 torch.backends.cuda.preferred_linalg_library(cfg.linalg_library)
             if self.cdt == torch.complex64 and matfun.tf32_allowed() and not RCWAForward._tf32_warned:
                 RCWAForward._tf32_warned = True

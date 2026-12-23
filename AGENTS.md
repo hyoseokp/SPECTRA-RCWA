@@ -100,7 +100,7 @@ T[0, 21, 0].backward()                                   # +1 order, p; rho.grad
 - Im ε < 0 is gain in this convention and is rejected; a lossy superstrate is rejected.
 - `fourier_orders=(M, 0)` with a 2D pattern ignores the pattern's y variation only if the density is constant along y; give a 1D grating `density_shape=(H, 1)`.
 - One GPU per process: the kernels belong to the current CUDA device. Select it with `CUDA_VISIBLE_DEVICES`.
-- On CUDA the solver selects MAGMA for the process (`SolverConfig.linalg_library`; an empty string leaves the setting alone); its own inverses and LU factorisations run in cuSOLVER or in the kernels of the package, and in MAGMA for more than 4 complex128 matrices at once. PyTorch's CUDA wheels for Arm (Grace Hopper, for example) have no MAGMA, and version 1.8.0 then stops with an error on the GPU; where torch 2.11 to 2.16 has MAGMA, `torch.linalg.svd` on CUDA can return a wrong Vh after a solve. Both are avoided with `SolverConfig(linalg_library="")`, passed to `RCWAForward`; JSON problems, the command line and the MCP server cannot set this.
+- On CUDA the solver selects MAGMA for the process where torch has it and is older than 2.11 (`SolverConfig.linalg_library`; an empty string leaves the setting alone); its own inverses and LU factorisations run in cuSOLVER or in the kernels of the package, and for more than 4 complex128 matrices at once in the library selected.
 - `RCWAForward` is the general forward model. Use `efficiencies` for power per order, `amplitudes` for complex amplitudes and `stack_field` for the tangential electric field. `response` and `responses` return detector quadrant powers (`Tabs`) for one or more patterns.
 
 ## Tools for agents (MCP)

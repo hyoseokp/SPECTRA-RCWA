@@ -121,6 +121,8 @@ def _batch_residual(a, x, b):
 def test_batched_solvers_at_large_batch(library, n):
     """Every batched solver of the routes with FP32 factors, 144 matrices or more that need pivoting.  See the next test for why the batch size is part of the test."""
     from spectra_rcwa.kernels.pivlu import lu_factor, lu_solve, lu_solve_h, permuted_block_inverse, pivoted_inverse
+    if library == "magma" and not torch.cuda.has_magma:
+        pytest.skip("torch without MAGMA")
     prev = torch.backends.cuda.preferred_linalg_library()
     torch.backends.cuda.preferred_linalg_library(library)
     try:
