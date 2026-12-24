@@ -87,10 +87,35 @@ def test_half_product_of_hopper(monkeypatch):
     """The product with wgmma runs on a Hopper GPU, and is as accurate as the one with mma.sync, which takes over where the kernel cannot be launched."""
     a, b = _random(2, 292, 292, seed=1), _random(2, 292, 292, seed=2)
     ab = _double(a) @ _double(b)
+    if hopper.kernel(half._HEAD, 292, 292) is None and torch.version.cuda in ("12.8", "12.9"):
+        pytest.skip("the compilers of CUDA 12.8 and 12.9 refuse the kernel")
     assert hopper.kernel(half._HEAD, 292, 292) is not None
     fast = rel(_double(half.gemm(a, b)), ab)
     monkeypatch.setattr(hopper, "kernel", lambda *_: None)
     assert fast < 1.05 * rel(_double(half.gemm(a, b)), ab) < 1.5e-3
+
+
+@pytest.mark.parametrize("compiles, threads, taken", [(True, 512, True), (True, 384, False), (False, 512, False)])
+def test_hopper_kernel_is_left_where_it_cannot_run(compiles, threads, taken, monkeypatch):
+    """The product with wgmma is left to mma.sync where the compiler refuses the kernel, or gives it so many registers that a block may have fewer threads than it needs."""
+    class Kernel:
+        function = None
+
+    class Driver:
+        @staticmethod
+        def cuFuncGetAttribute(value, attribute, function):
+            value._obj.value = threads
+
+    def compile_kernel(*args, **kw):
+        if not compiles:
+            raise RuntimeError("Kernel compilation failed")
+        return Kernel()
+
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda *_: (9, 0))
+    monkeypatch.setattr(hopper, "_CACHE", {})
+    monkeypatch.setattr(hopper, "_library", lambda: Driver)
+    monkeypatch.setattr(hopper, "compile_kernel", compile_kernel)
+    assert (hopper.kernel(half._HEAD, 292, 292) is not None) == taken
 
 
 @requires_tensor_cores

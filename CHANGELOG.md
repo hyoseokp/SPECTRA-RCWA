@@ -4,7 +4,7 @@
 
 Changed
 * On Hopper GPUs (H100, H200, GH200) the FP16 products of matrices larger than 200 x 200 use the warpgroup instruction of the tensor cores (`wgmma`). Results have the same errors.
-  Other GPUs keep the kernels of 1.8.
+  Other GPUs keep the kernels of 1.8, and so do PyTorch builds with CUDA 12.8 or 12.9, whose compiler refuses the new one.
 
 ## 1.8.1 (2026-12-23)
 

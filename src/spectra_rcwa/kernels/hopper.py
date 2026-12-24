@@ -1,4 +1,4 @@
-"""Products of complex FP16 matrices with the warpgroup tensor-core instruction of Hopper GPUs (wgmma, H100, H200 and GH200), which :func:`spectra_rcwa.kernels.half.gemm` takes where it is faster.
+"""Products of complex FP16 matrices with the warpgroup tensor-core instruction of Hopper GPUs (wgmma, H100, H200 and GH200), which :func:`spectra_rcwa.kernels.half.gemm` takes for large matrices.
 
 wgmma takes 64 real rows from registers and N columns from shared memory.  Here the 64 rows are 32 complex columns of B, each as (re, -im) and (im, re), and the N columns are rows of A, which
 lie in shared memory as they come from memory: the 32 terms of a stage are the 128 bytes of a line, swizzled as wgmma expects.  So the product that runs is C^T.
@@ -34,7 +34,7 @@ extern "C" __global__ void gemm(const u32* __restrict__ A0, const u32* __restric
     const int t = threadIdx.x, lane = t & 31, w = t >> 5, wg = w >> 2, w4 = w & 3, g = lane >> 2, q = lane & 3;
     const int mv = min(NR, m - r0), nv = min(NB, n - c0), stages = (k + KC - 1) / KC;
     const u32 pSA = sptr(&SA[0][0]), pSB = sptr(&SB[0][0]);
-    @DECLARE@                                                              // the sums are registers named in PTX: as C variables they take two registers each
+    @DECLARE@                                                              // the sums are registers named in PTX
     const int na = NR * KC / 4, nb = NB * KC / 4;
 #define ZERO4(p) { (p)[0] = 0u; (p)[1] = 0u; (p)[2] = 0u; (p)[3] = 0u; }
 #define LOAD(i) if ((i) < stages) { const int kc = (i) * KC, s = (i) % ST; \
@@ -108,13 +108,16 @@ def shape(m, n):
 
 
 def kernel(head, m, n):
-    """The kernel for products of m x n cells with its (NR, WG), or None where this GPU cannot launch it.  ``head``: the conversions of :mod:`half`."""
+    """The kernel for products of m x n cells with its (NR, WG), or None where the compiler refuses it or this GPU cannot launch it.  ``head``: the conversions of :mod:`half`."""
     if torch.cuda.get_device_capability() != (9, 0):                      # code for sm_90a runs on compute capability 9.0 alone, not on later ones
         return None
     nr, wg = shape(m, n)
     if (nr, wg) not in _CACHE:
-        k = compile_kernel(f"#define NR {nr}\n#define WG {wg}\n#define KC 32\n#define ST 4\n" + head + _source(nr), "gemm", compute_capability="90a", nvcc_options=["--use_fast_math"])
         threads = ctypes.c_int()
+        try:
+            k = compile_kernel(f"#define NR {nr}\n#define WG {wg}\n#define KC 32\n#define ST 4\n" + head + _source(nr), "gemm", compute_capability="90a", nvcc_options=["--use_fast_math"])
+        except RuntimeError:                                              # the compilers of CUDA 12.8 and 12.9 allow a kernel 48 KB of static shared memory; this one takes 104 to 144
+            k = None
         if hasattr(k, "function"):                                        # the most threads of a block, less than asked for if a compiler gives a thread more than 128 registers
             _library().cuFuncGetAttribute(ctypes.byref(threads), 0, k.function)
         _CACHE[nr, wg] = (k, nr, wg) if threads.value >= 128 * wg else None
