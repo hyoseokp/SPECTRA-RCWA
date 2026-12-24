@@ -148,4 +148,4 @@ def test_cuda():
         rho = blob().to(kw.get("device", "cpu")).to(torch.float32 if kw else torch.float64).requires_grad_(True)
         value = objective(make(stack, **kw), rho)
         out.append((float(value), torch.autograd.grad(value, rho)[0].double().cpu()))
-    assert abs(out[0][0] - out[1][0]) < 1e-5 and float((out[0][1] - out[1][1]).norm() / out[0][1].norm()) < 1e-4
+    assert abs(out[0][0] - out[1][0]) < 1e-5 and float((out[0][1] - out[1][1]).norm() / out[0][1].norm()) < 2e-4

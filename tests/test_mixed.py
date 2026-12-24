@@ -11,6 +11,7 @@ import test_near_cutoff as cutoff
 from conftest import rel, tiny_density, tiny_stack
 from spectra_rcwa import DEFAULT, MultiLayerForward, RCWAForward, Ray, SolverConfig, Stack, adjoint, mixed, shifted_disk_pupil
 from spectra_rcwa.kernels import half, hopper
+from spectra_rcwa.kernels._compile import compile_kernel
 
 C64, C128 = torch.complex64, torch.complex128
 RAYS = shifted_disk_pupil(numerical_aperture=0.3, chief_ray_angle_deg=2.5, chief_ray_azimuth_deg=22.5, radial_order=1, azimuth_count=2)
@@ -39,6 +40,14 @@ def routes(monkeypatch):
 
 
 # ---------------------------------------------------------------- kernels
+def test_source_starts_on_its_own_line(monkeypatch):
+    """torch 2.8 and 2.9 put extern "C" before the source of a kernel: a #define on its first line has to stay a directive."""
+    sources = []
+    monkeypatch.setattr(torch.cuda, "_compile_kernel", lambda source, name, **kw: sources.append(source), raising=False)
+    compile_kernel("#define N 4\n", "f")
+    assert sources == ["\n#define N 4\n"]
+
+
 def _random(*shape, seed, scale=1.0):
     """Complex FP16 matrices, [..., 2]."""
     return (scale * torch.randn(*shape, 2, device="cuda", generator=torch.Generator("cuda").manual_seed(seed))).half()

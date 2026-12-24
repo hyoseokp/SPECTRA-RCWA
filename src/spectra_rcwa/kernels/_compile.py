@@ -60,12 +60,16 @@ def compile_kernel(src, name, **kw):
         raise RuntimeError(f"spectra_rcwa: complex64 on CUDA compiles its kernels with torch.cuda._compile_kernel, which needs torch 2.8 or newer "
                            f"(found {torch.__version__}); upgrade torch, or use dtype=torch.complex128 or device='cpu'")
     import torch.utils.cpp_extension as cx
+    if torch.__version__.startswith("2.8.") and os.name != "nt":           # it opens libnvrtc.so, a name that only a CUDA toolkit has; the library of the wheel has a number and is in torch/lib or already loaded
+        nvrtc = "libnvrtc.so." + str(torch.version.cuda).split(".")[0]
+        lib = Path(torch.__file__).parent / "lib" / nvrtc
+        torch.cuda._utils._get_nvrtc_library = lambda: ctypes.CDLL(str(lib) if lib.exists() else nvrtc)
     with _LOCK:
         home = cx.CUDA_HOME
         if home is None:
             cx.CUDA_HOME = str(Path(__file__).parent)
         try:
-            kernel = torch.cuda._compile_kernel(src, name, **kw)
+            kernel = torch.cuda._compile_kernel("\n" + src, name, **kw)           # torch 2.8 and 2.9 put extern "C" before the source, and behind it a #define is no directive
         finally:
             cx.CUDA_HOME = home
     return Launcher(kernel) if isinstance(getattr(kernel, "func", None), ctypes.c_void_p) else kernel
