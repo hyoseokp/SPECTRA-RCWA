@@ -10,7 +10,7 @@ import torch
 import test_near_cutoff as cutoff
 from conftest import rel, tiny_density, tiny_stack
 from spectra_rcwa import DEFAULT, MultiLayerForward, RCWAForward, Ray, SolverConfig, Stack, adjoint, mixed, shifted_disk_pupil
-from spectra_rcwa.kernels import half
+from spectra_rcwa.kernels import half, hopper
 
 C64, C128 = torch.complex64, torch.complex128
 RAYS = shifted_disk_pupil(numerical_aperture=0.3, chief_ray_angle_deg=2.5, chief_ray_azimuth_deg=22.5, radial_order=1, azimuth_count=2)
@@ -49,9 +49,10 @@ def _double(x):
 
 
 @requires_tensor_cores
-@pytest.mark.parametrize("m, k, n", [(4, 4, 4), (48, 16, 80), (96, 48, 160), (52, 20, 36), (100, 60, 84), (288, 32, 288), (204, 100, 292)])
+@pytest.mark.parametrize("m, k, n", [(4, 4, 4), (48, 16, 80), (96, 48, 160), (52, 20, 36), (100, 60, 84), (288, 32, 288), (204, 100, 292), (292, 292, 260), (584, 60, 232), (460, 584, 584)])
 def test_half_product(m, k, n):
-    """alpha A B + beta D + gamma I.  A thread block makes 48 x 80 elements, of large products 96 x 96, and takes 16 terms at a time: sizes that are multiples of this and sizes that are not."""
+    """alpha A B + beta D + gamma I.  A thread block makes 48 x 80 elements, of large products 96 x 96, and takes 16 terms at a time; on a Hopper GPU large products take
+    blocks of up to 152 x 128 elements and 32 terms: sizes that are multiples of this and sizes that are not."""
     a, b, d = _random(3, m, k, seed=1), _random(3, k, n, seed=2), _random(3, m, n, seed=3, scale=k ** 0.5)
     ab, eye = _double(a) @ _double(b), torch.eye(m, n, dtype=C128, device="cuda")
     assert rel(_double(half.gemm(a, b)), ab) < 1.5e-3
@@ -78,6 +79,18 @@ def test_half_product_of_views(m, k, n):
     assert rel(_double(half.gemm(a, b, ib=ib)), _double(a) @ _double(b)[ib]) < 1.5e-3
     ia, ib = (torch.tensor(i, dtype=torch.int32, device="cuda") for i in ([2, 0, 0, 1, 1], [1, 2, 1, 1, 0]))
     assert rel(_double(half.gemm(a, b, ia=ia, ib=ib)), _double(a)[ia] @ _double(b)[ib]) < 1.5e-3
+
+
+@requires_tensor_cores
+@pytest.mark.skipif(torch.cuda.is_available() and torch.cuda.get_device_capability() != (9, 0), reason="needs a Hopper GPU")
+def test_half_product_of_hopper(monkeypatch):
+    """The product with wgmma runs on a Hopper GPU, and is as accurate as the one with mma.sync, which takes over where the kernel cannot be launched."""
+    a, b = _random(2, 292, 292, seed=1), _random(2, 292, 292, seed=2)
+    ab = _double(a) @ _double(b)
+    assert hopper.kernel(half._HEAD, 292, 292) is not None
+    fast = rel(_double(half.gemm(a, b)), ab)
+    monkeypatch.setattr(hopper, "kernel", lambda *_: None)
+    assert fast < 1.05 * rel(_double(half.gemm(a, b)), ab) < 1.5e-3
 
 
 @requires_tensor_cores

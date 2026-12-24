@@ -1,12 +1,13 @@
 """Batches of complex FP16 matrices on the tensor cores of a GPU (compute capability 8.0 or newer), for :mod:`spectra_rcwa.mixed`.
 
 An element is (re, im) in 4 bytes: a batch is a torch.float16 tensor [B, m, n, 2].  :func:`gemm` and :func:`inverse` take views of a batch, the others whole batches.  Rows start at
-multiples of 16 bytes, so dimensions are multiples of 4.  Products run as mma.sync on FP16 inputs with FP32 sums.
+multiples of 16 bytes, so dimensions are multiples of 4.  Products run as mma.sync on FP16 inputs with FP32 sums, and larger ones on Hopper GPUs as wgmma (:mod:`hopper`).
 """
 from __future__ import annotations
 
 import torch
 
+from . import hopper
 from ._compile import compile_kernel
 
 _HEAD = r"""
@@ -411,7 +412,7 @@ extern "C" __global__ void diagonal(const u32* __restrict__ X, const float2* __r
 _FLAT = dict(layer_matrix=_LAYER_MATRIX, combine=_COMBINE, project=_PROJECT, lift=_LIFT, half_step=_HALF_STEP, diagonal=_DIAGONAL)
 
 BASE = 76                                                                 # largest matrix that is inverted in shared memory
-LARGE_FROM = 200                                                          # smallest dimension of a product above which the large tiles are used
+LARGE_FROM = 200                                                          # smallest dimension of a product above which the large tiles, or wgmma, are used
 _TILES = (dict(MT=3, NT=6, WM=4, WN=2, KC=16, ST=3), dict(MT=3, NT=5, WM=2, WN=2, KC=16, ST=3))      # large and small products
 _STREAM = {False: dict(TT=1, WW=8, KC=40, AH=1), True: dict(TT=2, WW=4, KC=16, AH=2)}                          # of the matrix: for M and for M^H
 _CACHE: dict = {}
@@ -481,12 +482,15 @@ def gemm(a, b, out=None, alpha=1.0, plus=None, beta=1.0, gamma=0.0, ia=None, ib=
     n_b = a.shape[0] if ia is None else ia.shape[0]
     m, k, n = a.shape[1], a.shape[2], b.shape[2]
     out = new(n_b, m, n) if out is None else out
-    t = _TILES[0 if min(m, n) > LARGE_FROM else 1]
     d = out if plus is None else plus
     (lda, sa), (ldb, sb), (ldd, sd), (ldc, sc) = map(_layout, (a, b, d, out))
-    mb, nb = 8 * t["MT"] * t["WM"], 8 * t["NT"] * t["WN"]
-    kernel("gemm", _MMA + _GEMM, **t)(
-        grid=(((m + mb - 1) // mb) * ((n + nb - 1) // nb) * n_b, 1, 1), block=(32 * t["WM"] * t["WN"], 1, 1),
+    fast = hopper.kernel(_HEAD, m, n) if min(m, n) > LARGE_FROM else None
+    if fast:
+        launch, mb, nb, threads = fast[0], fast[1], 32 * fast[2], 128 * fast[2]
+    else:
+        t = _TILES[0 if min(m, n) > LARGE_FROM else 1]
+        launch, mb, nb, threads = kernel("gemm", _MMA + _GEMM, **t), 8 * t["MT"] * t["WM"], 8 * t["NT"] * t["WN"], 32 * t["WM"] * t["WN"]
+    launch(grid=(((m + mb - 1) // mb) * ((n + nb - 1) // nb) * n_b, 1, 1), block=(threads, 1, 1),
         args=[a, b, d, out, _count(n_b) if ia is None else ia, _count(n_b) if ib is None else ib, m, k, n, lda, ldb, ldd, ldc, sa, sb, sd, sc,
               float(alpha), 0.0 if plus is None else float(beta), float(gamma)])
     return out
