@@ -1,14 +1,18 @@
 # Changelog
 
-## Unreleased
+## 1.8.2 (2026-12-28)
 
 Changed
-* On Hopper GPUs (H100, H200, GH200) the FP16 products of matrices larger than 200 x 200 use the warpgroup instruction of the tensor cores (`wgmma`). Results have the same errors.
-  Other GPUs keep the kernels of 1.8.
+* On Hopper GPUs (H100, H200, GH200) the FP16 products of matrices larger than 200 x 200 use the warpgroup instruction of the tensor cores (`wgmma`). On a GH200, value and gradient of
+  144 solves at (8, 8) orders take 56 ms instead of 65 for a 0.25 µm layer and 90 ms instead of 103 for 0.8 µm, and the value alone 38 instead of 47 and 55 instead of 69 ms.
+  Results have the same errors. Other GPUs keep the kernels of 1.8.1.
+* The times of this package in the README are measured again, with this version and PyTorch 2.16.0. The comparisons of recursion and doubling, of TF32 products and of the
+  autograd through the 4N route keep the times of 1.8.0.
 
 Fixed
 * With PyTorch 2.8 and 2.9 the kernels of the FP16 factors did not compile, and solves with these factors stopped (since 1.8.0).
 * With PyTorch 2.8 on Linux no kernel compiled without a CUDA toolkit.
+* README: value and gradient of the imaging objective take 19 s with torcwa. The 23 s given with version 1.8.1 were the time of its first call.
 
 ## 1.8.1 (2026-12-23)
 

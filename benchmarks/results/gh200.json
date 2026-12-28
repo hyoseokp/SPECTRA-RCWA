@@ -1,12 +1,12 @@
 {
- "version": "1.8.0",
+ "version": "1.8.2",
  "device": "GH200",
- "date": "2026-12-23",
+ "date": "2026-12-28",
  "machine": {
   "gpu": "NVIDIA GH200 120GB",
   "driver": "580.196.11",
   "power_limit_w": 900.0,
-  "torch": "2.10.0a0+b558c986e8.nv25.11",
+  "torch": "2.16.0",
   "python": "3.12.3",
   "cpu": "Grace, 72 cores",
   "cpu_threads": 8
@@ -22,20 +22,20 @@
   "compare_025um": {
    "problem": "the problem of compare_other_rcwa.py: 144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 64 x 64 values, period 1.2 um, layer of 0.25 um",
    "auto": {
-    "value_s": 0.046788494917564094,
-    "value_grad_s": 0.06572948000393808,
-    "peak_gib": 2.9335899353027344,
+    "value_s": 0.037747678987216204,
+    "value_grad_s": 0.05610721500124782,
+    "peak_gib": 2.902129650115967,
     "t00_error": 6.801974541392752e-07,
     "gradient_error": 2.541481196540847e-07,
     "route": "fp16",
     "statistic": "median of the first 5"
    },
    "fp32": {
-    "value_s": 0.1814347089966759,
-    "value_grad_s": 0.2028930839151144,
-    "peak_gib": 6.118051528930664,
+    "value_s": 0.18406260904157534,
+    "value_grad_s": 0.21002480998868123,
+    "peak_gib": 6.085622310638428,
     "t00_error": 2.0349539057162858e-06,
-    "gradient_error": 4.6887609582310164e-07,
+    "gradient_error": 4.689629643778843e-07,
     "route": "fp32",
     "statistic": "median of the first 5"
    }
@@ -43,20 +43,20 @@
   "compare_1um": {
    "problem": "the problem of compare_other_rcwa.py: 144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 64 x 64 values, period 1.2 um, layer of 1 um",
    "auto": {
-    "value_s": 0.08529057097621262,
-    "value_grad_s": 0.12833592400420457,
-    "peak_gib": 5.199716091156006,
+    "value_s": 0.06995521596400067,
+    "value_grad_s": 0.11261028796434402,
+    "peak_gib": 5.299530506134033,
     "t00_error": 5.615770972133838e-07,
     "gradient_error": 1.770281379107543e-06,
     "route": "fp16",
     "statistic": "median of the first 5"
    },
    "fp32": {
-    "value_s": 0.2569643179886043,
-    "value_grad_s": 0.29974910302553326,
-    "peak_gib": 8.775759220123291,
+    "value_s": 0.26132974796928465,
+    "value_grad_s": 0.31199835398001596,
+    "peak_gib": 8.716066360473633,
     "t00_error": 3.63011426790516e-06,
-    "gradient_error": 3.0105768296417597e-06,
+    "gradient_error": 3.0165143733971447e-06,
     "route": "fp32",
     "statistic": "median of the first 5"
    }
@@ -64,32 +64,32 @@
   "layer08_grey": {
    "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); grey layer of 0.8 um",
    "auto": {
-    "value_s": 0.07078281894791871,
-    "value_grad_s": 0.10494689201004803,
-    "peak_gib": 3.962625026702881,
-    "tabs_error": 5.923021990927345e-07,
-    "value_error": 6.719757028594842e-08,
-    "gradient_error": 9.53148921667813e-07,
+    "value_s": 0.055244073970243335,
+    "value_grad_s": 0.08951903297565877,
+    "peak_gib": 3.9715023040771484,
+    "tabs_error": 7.062628614941024e-07,
+    "value_error": 8.626843039927223e-08,
+    "gradient_error": 1.037626234250815e-06,
     "route": "fp16",
     "statistic": "best of the first 4"
    },
    "fp32": {
-    "value_s": 0.2272816989570856,
-    "value_grad_s": 0.2641299420502037,
-    "peak_gib": 7.0716328620910645,
-    "tabs_error": 3.873452820807892e-06,
-    "value_error": 7.593415651818702e-08,
-    "gradient_error": 2.3344183681061855e-06,
+    "value_s": 0.22912973101483658,
+    "value_grad_s": 0.2707938899984583,
+    "peak_gib": 7.01016902923584,
+    "tabs_error": 3.504983884252846e-06,
+    "value_error": 5.688913073953472e-08,
+    "gradient_error": 2.2319584855270985e-06,
     "route": "fp32",
     "statistic": "best of the first 4"
    },
    "gamma": {
-    "value_s": 0.2313080639578402,
-    "value_grad_s": 0.40966485801618546,
-    "peak_gib": 15.940967082977295,
-    "tabs_error": 6.766718230984108e-06,
-    "value_error": 2.439565898182394e-07,
-    "gradient_error": 0.0007177101057062129,
+    "value_s": 0.23240885703125969,
+    "value_grad_s": 0.4194417679682374,
+    "peak_gib": 15.877950668334961,
+    "tabs_error": 7.5149469287115956e-06,
+    "value_error": 4.725327481525099e-07,
+    "gradient_error": 0.0009824917387324101,
     "route": "gamma",
     "statistic": "best of the first 4"
    }
@@ -97,32 +97,32 @@
   "layer08_binary": {
    "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); binary layer of 0.8 um",
    "auto": {
-    "value_s": 0.07063232793007046,
-    "value_grad_s": 0.10623372998088598,
-    "peak_gib": 3.962625026702881,
-    "tabs_error": 6.361647073695353e-07,
-    "value_error": 4.349546678383831e-08,
-    "gradient_error": 4.778790033553728e-06,
+    "value_s": 0.055921008985023946,
+    "value_grad_s": 0.08896911900956184,
+    "peak_gib": 3.9715023040771484,
+    "tabs_error": 5.558803038986994e-07,
+    "value_error": 4.015519428079983e-08,
+    "gradient_error": 4.252200633457478e-06,
     "route": "fp16",
     "statistic": "best of the first 4"
    },
    "fp32": {
-    "value_s": 0.24020089500118047,
-    "value_grad_s": 0.27610891207586974,
-    "peak_gib": 7.0716328620910645,
-    "tabs_error": 3.1296111069831002e-06,
-    "value_error": 4.067714498567909e-08,
-    "gradient_error": 7.76509563762313e-06,
+    "value_s": 0.24207689001923427,
+    "value_grad_s": 0.2828258940135129,
+    "peak_gib": 7.01016902923584,
+    "tabs_error": 3.3742976289453607e-06,
+    "value_error": 4.264571362710967e-09,
+    "gradient_error": 7.959290879538685e-06,
     "route": "fp32",
     "statistic": "best of the first 4"
    },
    "gamma": {
-    "value_s": 0.23321843601297587,
-    "value_grad_s": 0.41113297105766833,
-    "peak_gib": 15.940967082977295,
-    "tabs_error": 8.06723039188125e-06,
-    "value_error": 6.322061740782203e-08,
-    "gradient_error": 0.004579453131369904,
+    "value_s": 0.2326008869567886,
+    "value_grad_s": 0.41893967502983287,
+    "peak_gib": 15.877950668334961,
+    "tabs_error": 1.1871630991809117e-05,
+    "value_error": 7.842513416456143e-08,
+    "gradient_error": 0.005290909803159631,
     "route": "gamma",
     "statistic": "best of the first 4"
    }
@@ -130,38 +130,38 @@
   "cutoff": {
    "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); one layer of 0.25 um of an 8-layer SiN/SiO2 design, with an order at cutoff in one solve",
    "auto": {
-    "value_s": 0.059696203912608325,
-    "value_grad_s": 0.08714651199989021,
-    "peak_gib": 2.938657760620117,
-    "tabs_error": 2.6365453023157603e-07,
-    "value_error": 2.6894970472923774e-08,
-    "gradient_error": 5.681356132970836e-06,
-    "central_difference": 0.0006654707229714062,
-    "gradient_norm": 0.0006654710674651703,
+    "value_s": 0.048086518014315516,
+    "value_grad_s": 0.07263440097449347,
+    "peak_gib": 2.8745694160461426,
+    "tabs_error": 2.7228771045152104e-07,
+    "value_error": 1.8490987185870722e-08,
+    "gradient_error": 7.828790383758686e-06,
+    "central_difference": 0.0006654709561182414,
+    "gradient_norm": 0.0006654716022208257,
     "route": "fp16",
     "statistic": "best of the first 4"
    },
    "fp32": {
-    "value_s": 0.1549280210165307,
-    "value_grad_s": 0.17939906590618193,
-    "peak_gib": 5.428080081939697,
-    "tabs_error": 1.3979815462100082e-06,
-    "value_error": 2.0067212158636494e-07,
-    "gradient_error": 2.557270092840393e-05,
-    "central_difference": 0.0006654704343134198,
-    "gradient_norm": 0.0006654638793952173,
+    "value_s": 0.15480893896892667,
+    "value_grad_s": 0.18104565201792866,
+    "peak_gib": 5.3963398933410645,
+    "tabs_error": 1.2950074949946312e-06,
+    "value_error": 1.4965659977939083e-07,
+    "gradient_error": 2.9945831685453605e-05,
+    "central_difference": 0.0006654696571573026,
+    "gradient_norm": 0.0006654596047201458,
     "route": "fp32",
     "statistic": "best of the first 4"
    },
    "gamma": {
-    "value_s": 0.21578920993488282,
-    "value_grad_s": 0.3807213220279664,
-    "peak_gib": 14.862843036651611,
-    "tabs_error": 7.615678256904192e-06,
-    "value_error": 6.074869518535309e-08,
-    "gradient_error": 0.7273117886761749,
-    "central_difference": 0.0005610324760318974,
-    "gradient_norm": 0.0008868642207257341,
+    "value_s": 0.21598522900603712,
+    "value_grad_s": 0.3873835499980487,
+    "peak_gib": 14.799826622009277,
+    "tabs_error": 8.961947707017424e-06,
+    "value_error": 1.9373743587181025e-07,
+    "gradient_error": 0.2586743573275685,
+    "central_difference": 0.0006431300159093212,
+    "gradient_norm": 0.0006630618872710284,
     "route": "gamma",
     "statistic": "best of the first 4"
    }
@@ -169,22 +169,22 @@
   "complex128": {
    "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex128, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); grey layer of 0.8 um",
    "auto": {
-    "value_s": 0.11545218294486403,
-    "value_grad_s": 0.21139235992450267,
-    "peak_gib": 5.724478721618652,
-    "tabs_error": 3.879804011549771e-15,
-    "value_error": 2.1094237467877974e-15,
-    "gradient_error": 4.7800885392631804e-15,
+    "value_s": 0.09919392800657079,
+    "value_grad_s": 0.19416601298144087,
+    "peak_gib": 6.076933860778809,
+    "tabs_error": 4.761577650538351e-15,
+    "value_error": 9.992007221626409e-16,
+    "gradient_error": 5.625188884227395e-15,
     "route": "fp16",
     "statistic": "best of the first 4"
    },
    "fp32": {
-    "value_s": 0.42146789899561554,
-    "value_grad_s": 0.4898712750291452,
-    "peak_gib": 15.672585010528564,
-    "tabs_error": 6.863268760381579e-16,
-    "value_error": 9.992007221626409e-16,
-    "gradient_error": 2.3165631304374046e-15,
+    "value_s": 0.4094097850029357,
+    "value_grad_s": 0.48396677803248167,
+    "peak_gib": 15.608259201049805,
+    "tabs_error": 7.621198326782103e-16,
+    "value_error": 5.551115123125783e-16,
+    "gradient_error": 2.3707434559710705e-15,
     "route": "fp32",
     "statistic": "best of the first 4"
    }
@@ -192,25 +192,25 @@
   "single_578": {
    "problem": "one wavelength and direction, both polarisations, complex64: the pillar_array example at (8, 8) orders, through the JSON interface",
    "auto": {
-    "value_ms": 25.89407004415989,
-    "value_grad_ms": 42.327647912316024,
-    "error": 4.206120495342525e-06,
+    "value_ms": 26.4947900432162,
+    "value_grad_ms": 43.13073097728193,
+    "error": 2.975034577079594e-06,
     "layer_matrix": 578,
     "route": "value_ms fp32, value_grad_ms fp16",
     "statistic": "best of the first 15"
    },
    "fp32": {
-    "value_ms": 26.150541962124407,
-    "value_grad_ms": 50.29571009799838,
-    "error": 4.206120495342525e-06,
+    "value_ms": 26.638497016392648,
+    "value_grad_ms": 55.30476896092296,
+    "error": 2.975034577079594e-06,
     "layer_matrix": 578,
     "route": "fp32",
     "statistic": "best of the first 15"
    },
    "fp16": {
-    "value_ms": 31.25709597952664,
-    "value_grad_ms": 42.3062089830637,
-    "error": 1.971073957385272e-07,
+    "value_ms": 31.606464996002614,
+    "value_grad_ms": 43.44528098590672,
+    "error": 2.683394505487158e-07,
     "layer_matrix": 578,
     "route": "fp16",
     "statistic": "best of the first 15"
@@ -219,25 +219,25 @@
   "single_162": {
    "problem": "the same at (4, 4) orders",
    "auto": {
-    "value_ms": 15.285199042409658,
-    "value_grad_ms": 34.77170201949775,
-    "error": 1.9656061771289313e-06,
+    "value_ms": 15.43828402645886,
+    "value_grad_ms": 35.3799739968963,
+    "error": 2.0438641063214025e-06,
     "layer_matrix": 162,
     "route": "value_ms fp32, value_grad_ms fp16",
     "statistic": "best of the first 15"
    },
    "fp32": {
-    "value_ms": 15.202898066490889,
-    "value_grad_ms": 36.78750805556774,
-    "error": 1.9656061771289313e-06,
+    "value_ms": 15.707715996541083,
+    "value_grad_ms": 40.88491701986641,
+    "error": 2.0438641063214025e-06,
     "layer_matrix": 162,
     "route": "fp32",
     "statistic": "best of the first 15"
    },
    "fp16": {
-    "value_ms": 23.467366001568735,
-    "value_grad_ms": 34.446912934072316,
-    "error": 2.2036161195782e-07,
+    "value_ms": 24.47472797939554,
+    "value_grad_ms": 34.857078979257494,
+    "error": 3.008533842052685e-07,
     "layer_matrix": 162,
     "route": "fp16",
     "statistic": "best of the first 15"
@@ -246,25 +246,25 @@
   "single_1250": {
    "problem": "the same at (12, 12) orders",
    "auto": {
-    "value_ms": 50.535254064016044,
-    "value_grad_ms": 66.93068891763687,
-    "error": 5.189817979256439e-07,
+    "value_ms": 56.240515026729554,
+    "value_grad_ms": 72.54683499922976,
+    "error": 4.977627968139053e-07,
     "layer_matrix": 1250,
     "route": "fp16",
     "statistic": "best of the first 15"
    },
    "fp32": {
-    "value_ms": 63.36014799308032,
-    "value_grad_ms": 88.52723392192274,
-    "error": 1.0657911532596653e-05,
+    "value_ms": 63.845867989584804,
+    "value_grad_ms": 93.60525704687461,
+    "error": 1.122782568663272e-05,
     "layer_matrix": 1250,
     "route": "fp32",
     "statistic": "best of the first 15"
    },
    "fp16": {
-    "value_ms": 50.81882793456316,
-    "value_grad_ms": 67.03030096832663,
-    "error": 5.189817979256439e-07,
+    "value_ms": 55.54591299733147,
+    "value_grad_ms": 72.18710199231282,
+    "error": 4.977627968139053e-07,
     "layer_matrix": 1250,
     "route": "fp16",
     "statistic": "best of the first 15"
@@ -273,25 +273,25 @@
   "single_2178": {
    "problem": "the same at (16, 16) orders",
    "auto": {
-    "value_ms": 104.89883099216968,
-    "value_grad_ms": 149.09265795722604,
-    "error": 4.740737956643315e-07,
+    "value_ms": 96.67734894901514,
+    "value_grad_ms": 139.8904140223749,
+    "error": 4.527656163322291e-07,
     "layer_matrix": 2178,
     "route": "fp16",
     "statistic": "best of the first 15"
    },
    "fp32": {
-    "value_ms": 169.24675495829433,
-    "value_grad_ms": 196.68176805134863,
-    "error": 1.7028491225423714e-05,
+    "value_ms": 169.83776399865746,
+    "value_grad_ms": 203.56265601003543,
+    "error": 1.6823473124705224e-05,
     "layer_matrix": 2178,
     "route": "fp32",
     "statistic": "best of the first 15"
    },
    "fp16": {
-    "value_ms": 104.78184197563678,
-    "value_grad_ms": 149.02178093325347,
-    "error": 4.740737956643315e-07,
+    "value_ms": 96.06311202514917,
+    "value_grad_ms": 139.80890298262239,
+    "error": 4.527656163322291e-07,
     "layer_matrix": 2178,
     "route": "fp16",
     "statistic": "best of the first 15"
@@ -300,36 +300,36 @@
   "single_578_objective": {
    "problem": "one wavelength and direction of layer08_grey, both polarisations",
    "auto": {
-    "value_ms": 16.566278063692153,
-    "value_grad_ms": 28.39235693681985,
+    "value_ms": 16.683911031577736,
+    "value_grad_ms": 28.40180497150868,
     "route": "value_ms fp32, value_grad_ms fp16",
-    "statistic": "best of the first 3"
+    "statistic": "best of the first 15"
    },
    "fp32": {
-    "value_ms": 17.427530023269355,
-    "value_grad_ms": 40.10820097755641,
+    "value_ms": 16.75834000343457,
+    "value_grad_ms": 40.790909028146416,
     "route": "fp32",
-    "statistic": "best of the first 3"
+    "statistic": "best of the first 15"
    },
    "fp16": {
-    "value_ms": 15.897530945949256,
-    "value_grad_ms": 34.03716592583805,
+    "value_ms": 15.829409996513277,
+    "value_grad_ms": 28.74950598925352,
     "route": "fp16",
-    "statistic": "best of the first 3"
+    "statistic": "best of the first 15"
    }
   },
   "circular9": {
    "problem": "bench_synthetic.py: 144 solves of a 0.8 um layer of 128 x 128 values, a circle of orders up to 9",
    "auto": {
-    "value_grad_s": 0.07011301803868264,
-    "peak_gib": 3.0451245307922363,
+    "value_grad_s": 0.06151417701039463,
+    "peak_gib": 3.036377429962158,
     "layer_matrix": 506,
     "route": "fp16",
     "statistic": "median of the first 9"
    },
    "fp32": {
-    "value_grad_s": 0.15725808998104185,
-    "peak_gib": 5.4635910987854,
+    "value_grad_s": 0.16442494100192562,
+    "peak_gib": 5.402554512023926,
     "layer_matrix": 506,
     "route": "fp32",
     "statistic": "median of the first 9"
@@ -338,15 +338,15 @@
   "circular8": {
    "problem": "the same with a circle up to 8",
    "auto": {
-    "value_grad_s": 0.04990698606707156,
-    "peak_gib": 1.9398350715637207,
+    "value_grad_s": 0.048023573006503284,
+    "peak_gib": 1.9108543395996094,
     "layer_matrix": 394,
     "route": "fp16",
     "statistic": "median of the first 9"
    },
    "fp32": {
-    "value_grad_s": 0.09765666699968278,
-    "peak_gib": 2.8190736770629883,
+    "value_grad_s": 0.10200477699982002,
+    "peak_gib": 2.7564773559570312,
     "layer_matrix": 394,
     "route": "fp32",
     "statistic": "median of the first 9"
@@ -355,15 +355,15 @@
   "rectangular8": {
    "problem": "the same at (8, 8) orders",
    "auto": {
-    "value_grad_s": 0.09764793107751757,
-    "peak_gib": 3.930427074432373,
+    "value_grad_s": 0.08474226196995005,
+    "peak_gib": 3.9459919929504395,
     "layer_matrix": 578,
     "route": "fp16",
     "statistic": "median of the first 9"
    },
    "fp32": {
-    "value_grad_s": 0.25139662995934486,
-    "peak_gib": 7.041773796081543,
+    "value_grad_s": 0.261711053957697,
+    "peak_gib": 6.983409881591797,
     "layer_matrix": 578,
     "route": "fp32",
     "statistic": "median of the first 9"
@@ -372,14 +372,14 @@
   "stack2um_1layers": {
    "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); 2 um of the grey layer cut in 1 layers, one batch",
    "auto": {
-    "value_grad_s": 0.2334570250241086,
-    "peak_gib": 6.496833324432373,
+    "value_grad_s": 0.2109948639990762,
+    "peak_gib": 6.656509876251221,
     "route": "fp16",
     "statistic": "best of the first 3"
    },
    "fp32": {
-    "value_grad_s": 0.3304451060248539,
-    "peak_gib": 9.062067985534668,
+    "value_grad_s": 0.3381407830165699,
+    "peak_gib": 9.000566959381104,
     "route": "fp32",
     "statistic": "best of the first 3"
    }
@@ -387,14 +387,14 @@
   "stack2um_2layers": {
    "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); 2 um of the grey layer cut in 2 layers, one batch",
    "auto": {
-    "value_grad_s": 0.3057919549755752,
-    "peak_gib": 8.852232456207275,
+    "value_grad_s": 0.2685700329602696,
+    "peak_gib": 8.78889274597168,
     "route": "fp16",
     "statistic": "best of the first 3"
    },
    "fp32": {
-    "value_grad_s": 0.535245718085207,
-    "peak_gib": 12.53409194946289,
+    "value_grad_s": 0.5526805900153704,
+    "peak_gib": 12.471809387207031,
     "route": "fp32",
     "statistic": "best of the first 3"
    }
@@ -402,14 +402,14 @@
   "stack2um_4layers": {
    "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); 2 um of the grey layer cut in 4 layers, one batch",
    "auto": {
-    "value_grad_s": 0.4324191058985889,
-    "peak_gib": 13.4756441116333,
+    "value_grad_s": 0.3763203200069256,
+    "peak_gib": 13.410683631896973,
     "route": "fp16",
     "statistic": "best of the first 3"
    },
    "fp32": {
-    "value_grad_s": 0.8735629840521142,
-    "peak_gib": 18.499598026275635,
+    "value_grad_s": 0.9077348110149615,
+    "peak_gib": 18.436184883117676,
     "route": "fp32",
     "statistic": "best of the first 3"
    }
@@ -417,14 +417,14 @@
   "stack2um_8layers": {
    "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); 2 um of the grey layer cut in 8 layers, one batch",
    "auto": {
-    "value_grad_s": 0.639082056004554,
-    "peak_gib": 19.784654140472412,
+    "value_grad_s": 0.5545266739791259,
+    "peak_gib": 19.720821380615234,
     "route": "fp16",
     "statistic": "best of the first 3"
    },
    "fp32": {
-    "value_grad_s": 1.4427609760314226,
-    "peak_gib": 27.70674753189087,
+    "value_grad_s": 1.4944287679973058,
+    "peak_gib": 27.64424753189087,
     "route": "fp32",
     "statistic": "best of the first 3"
    }
@@ -432,14 +432,14 @@
   "stack8_144": {
    "problem": "144 solves (16 directions x 9 wavelengths, both polarisations), complex64, (8, 8) orders, 128 x 128 design values, period 2 um, the imaging objective of the paper (not distributed); the 8-layer design of 0.25 um per layer, one batch",
    "auto": {
-    "value_grad_s": 0.5515776029787958,
-    "peak_gib": 19.487666130065918,
+    "value_grad_s": 0.4670424850191921,
+    "peak_gib": 19.42383337020874,
     "route": "fp16",
     "statistic": "best of the first 3"
    },
    "fp32": {
-    "value_grad_s": 1.443666066043079,
-    "peak_gib": 27.70674753189087,
+    "value_grad_s": 1.4917100080056116,
+    "peak_gib": 27.64424753189087,
     "route": "fp32",
     "statistic": "best of the first 3"
    }
@@ -447,26 +447,26 @@
   "stack8_16rays": {
    "problem": "the 8-layer design, 16 directions at 420 nm, random weights on the powers of the quadrants",
    "auto": {
-    "value_grad_s": 0.1417625929461792,
-    "peak_gib": 2.2014055252075195,
-    "value_error": 3.5575490231476437e-07,
-    "gradient_error": 1.2742114682721045e-05,
+    "value_grad_s": 0.12938312598271295,
+    "peak_gib": 2.1392273902893066,
+    "value_error": 4.1230187819429887e-07,
+    "gradient_error": 1.0455141496980684e-05,
     "route": "fp16",
     "statistic": "best of the first 2"
    },
    "fp32": {
-    "value_grad_s": 0.4036630109185353,
-    "peak_gib": 3.134282112121582,
-    "value_error": 8.107660447675968e-06,
-    "gradient_error": 3.188574392763493e-05,
+    "value_grad_s": 0.41017071797978133,
+    "peak_gib": 3.0831174850463867,
+    "value_error": 7.915381792678033e-06,
+    "gradient_error": 3.0379108633814687e-05,
     "route": "fp32",
     "statistic": "best of the first 2"
    },
    "gamma": {
-    "value_grad_s": 1.991178462980315,
-    "peak_gib": 15.264984130859375,
-    "value_error": 6.650414519748793e-06,
-    "gradient_error": 0.024808482213705154,
+    "value_grad_s": 1.27948439901229,
+    "peak_gib": 15.233739852905273,
+    "value_error": 2.0791511379236738e-06,
+    "gradient_error": 0.02087373261907676,
     "route": "gamma",
     "statistic": "best of the first 2"
    }
@@ -474,11 +474,11 @@
   "mirrors": {
    "problem": "the 8-layer design, 144 solves: largest relative difference of the powers between the design and its three exact mirrors",
    "auto": {
-    "tabs_error": 1.0609397743896415e-06,
+    "tabs_error": 9.261476010693301e-07,
     "route": "fp16"
    },
    "fp32": {
-    "tabs_error": 4.1681341972486146e-06,
+    "tabs_error": 3.4914961701196593e-06,
     "route": "fp32"
    }
   },
@@ -486,51 +486,51 @@
    "problem": "layer08_grey timed stage by stage, the GPU synchronised around each stage; median of five evaluations",
    "auto": {
     "times_ms": {
-     "fwd: assemble E, E^-1": 2.8539879713207483,
-     "fwd: factors of the layer (FP16)": 34.57158000674099,
-     "fwd: elimination (FP16)": 17.63667492195964,
-     "fwd: solves with the factors": 5.068474914878607,
-     "fwd: defect (FP32)": 4.853985970839858,
-     "fwd: combination of the iterates": 0.8828828576952219,
-     "fwd: rest of the solve": 1.9411530811339617,
-     "fwd: detector field, wells": 1.519695040769875,
-     "bwd: solves with the factors": 7.478443905711174,
-     "bwd: defect (FP32)": 7.3287541745230556,
-     "bwd: combination of the iterates": 1.6633060295134783,
-     "bwd: integral over the layer": 2.2423589834943414,
-     "bwd: Taylor terms, rest of the solve": 7.337971008382738,
-     "fwd: objective, autograd of the rest": 18.532294081524014
+     "fwd: assemble E, E^-1": 1.838308002334088,
+     "fwd: factors of the layer (FP16)": 25.31019295565784,
+     "fwd: elimination (FP16)": 13.443438976537436,
+     "fwd: solves with the factors": 5.124986986629665,
+     "fwd: defect (FP32)": 4.8499879776500165,
+     "fwd: combination of the iterates": 0.8705320069566369,
+     "fwd: rest of the solve": 1.5913730021566153,
+     "fwd: detector field, wells": 1.3791549718007445,
+     "bwd: solves with the factors": 7.553836971055716,
+     "bwd: defect (FP32)": 7.333268004003912,
+     "bwd: combination of the iterates": 1.6412910190410912,
+     "bwd: integral over the layer": 2.2551920264959335,
+     "bwd: Taylor terms, rest of the solve": 6.58353406470269,
+     "fwd: objective, autograd of the rest": 13.160660048015416
     },
-    "forward_ms": 87.86072884686291,
-    "gradient_ms": 26.050834101624787,
+    "forward_ms": 67.56863492773846,
+    "gradient_ms": 25.367122085299343,
     "route": "fp16"
    },
    "fp32": {
     "times_ms": {
-     "fwd: assemble E, E^-1": 2.8799070278182626,
-     "fwd: assemble A = P Q": 2.4832800263538957,
-     "fwd: cos, sin": 40.94759689178318,
-     "fwd: thin layer in the reference basis": 26.768570067360997,
-     "fwd: S-matrix doubling": 110.13584502507001,
-     "fwd: boundary": 31.777495052665472,
-     "fwd: solve for the two polarisations": 5.312020773999393,
-     "fwd: detector field, wells": 1.5573250129818916,
-     "bwd: fields on the planes": 9.675301960669458,
-     "bwd: integral over the layer": 16.411370947025716,
-     "bwd: fields on the ends, sweeps": 6.1503921169787645,
-     "fwd: objective, autograd of the rest": 16.844506142660975
+     "fwd: assemble E, E^-1": 1.8357810331508517,
+     "fwd: assemble A = P Q": 2.5020960019901395,
+     "fwd: cos, sin": 41.0017819958739,
+     "fwd: thin layer in the reference basis": 27.39649295108393,
+     "fwd: S-matrix doubling": 113.09309198986739,
+     "fwd: boundary": 32.20641799271107,
+     "fwd: solve for the two polarisations": 5.203222041018307,
+     "fwd: detector field, wells": 1.3065499952062964,
+     "bwd: fields on the planes": 12.992573960218579,
+     "bwd: integral over the layer": 17.13884004857391,
+     "bwd: fields on the ends, sweeps": 7.226710964459926,
+     "fwd: objective, autograd of the rest": 12.50571000855416
     },
-    "forward_ms": 238.70654602069408,
-    "gradient_ms": 32.23706502467394,
+    "forward_ms": 237.05114400945604,
+    "gradient_ms": 37.358124973252416,
     "route": "fp32"
    }
   },
   "large_2178": {
    "problem": "one wavelength and direction, both polarisations, complex64, a 0.5 um layer of random 100 nm pixels, through the JSON interface; peak memory of the value alone; (16, 16) orders, period 2 um",
    "auto": {
-    "value_s": 0.06382727099116892,
-    "value_grad_s": 0.08146900101564825,
-    "peak_gib": 0.4788393974304199,
+    "value_s": 0.05828044901136309,
+    "value_grad_s": 0.07430234597995877,
+    "peak_gib": 0.4478483200073242,
     "error": 6.990884623414573e-07,
     "energy_error": 1.0425063907693044e-06,
     "layer_matrix": 2178,
@@ -538,9 +538,9 @@
     "statistic": "value_s: best of the first 3; value_grad_s: best of the first 2"
    },
    "fp32": {
-    "value_s": 0.13161261996719986,
-    "value_grad_s": 0.15294981596525759,
-    "peak_gib": 0.6903572082519531,
+    "value_s": 0.13094947300851345,
+    "value_grad_s": 0.155545546032954,
+    "peak_gib": 0.6278572082519531,
     "error": 3.0192985793764393e-06,
     "energy_error": 6.027847271106168e-06,
     "layer_matrix": 2178,
@@ -551,9 +551,9 @@
   "large_3202": {
    "problem": "one wavelength and direction, both polarisations, complex64, a 0.5 um layer of random 100 nm pixels, through the JSON interface; peak memory of the value alone; (800, 0) orders, period 10 um",
    "auto": {
-    "value_s": 0.18737327202688903,
-    "value_grad_s": 0.26319736894220114,
-    "peak_gib": 1.519752025604248,
+    "value_s": 0.16040203702868894,
+    "value_grad_s": 0.23524815699784085,
+    "peak_gib": 1.4574108123779297,
     "error": 1.1810148165536383e-06,
     "energy_error": 4.184919518701591e-07,
     "layer_matrix": 3202,
@@ -561,9 +561,9 @@
     "statistic": "value_s: best of the first 3; value_grad_s: best of the first 2"
    },
    "fp32": {
-    "value_s": 0.4181810689624399,
-    "value_grad_s": 0.4578766110353172,
-    "peak_gib": 1.4500317573547363,
+    "value_s": 0.41644440102390945,
+    "value_grad_s": 0.46159205900039524,
+    "peak_gib": 1.3875317573547363,
     "error": 4.046047572353606e-05,
     "energy_error": 0.00010437247140049344,
     "layer_matrix": 3202,
@@ -574,9 +574,9 @@
   "large_3362": {
    "problem": "one wavelength and direction, both polarisations, complex64, a 0.5 um layer of random 100 nm pixels, through the JSON interface; peak memory of the value alone; (20, 20) orders, period 2 um",
    "auto": {
-    "value_s": 0.13255150197073817,
-    "value_grad_s": 0.1641906970180571,
-    "peak_gib": 1.3008532524108887,
+    "value_s": 0.1111821589875035,
+    "value_grad_s": 0.14269720297306776,
+    "peak_gib": 1.2383532524108887,
     "error": 6.84510255088977e-07,
     "energy_error": 9.907235114514634e-07,
     "layer_matrix": 3362,
@@ -584,9 +584,9 @@
     "statistic": "value_s: best of the first 3; value_grad_s: best of the first 2"
    },
    "fp32": {
-    "value_s": 0.30770929902791977,
-    "value_grad_s": 0.3307732860557735,
-    "peak_gib": 1.5697059631347656,
+    "value_s": 0.30915664398344234,
+    "value_grad_s": 0.336093467019964,
+    "peak_gib": 1.5072059631347656,
     "error": 8.468448889242808e-06,
     "energy_error": 7.631585065670521e-06,
     "layer_matrix": 3362,
@@ -597,18 +597,18 @@
   "large_4802_2d": {
    "problem": "one wavelength and direction, both polarisations, complex64, a 0.5 um layer of random 100 nm pixels, through the JSON interface; peak memory of the value alone; (24, 24) orders, period 2 um",
    "auto": {
-    "value_s": 0.2558035289403051,
-    "value_grad_s": 0.3061903400812298,
-    "peak_gib": 2.5619421005249023,
+    "value_s": 0.1953349219984375,
+    "value_grad_s": 0.2432710010325536,
+    "peak_gib": 2.4994421005249023,
     "energy_error": 1.2974280814148642e-06,
     "layer_matrix": 4802,
     "route": "fp16",
     "statistic": "value_s: best of the first 3; value_grad_s: best of the first 2"
    },
    "fp32": {
-    "value_s": 0.8445289459777996,
-    "value_grad_s": 0.8726937270257622,
-    "peak_gib": 3.114349365234375,
+    "value_s": 0.8462778729735874,
+    "value_grad_s": 0.8762616180465557,
+    "peak_gib": 3.051849365234375,
     "energy_error": 1.9374077501299602e-05,
     "layer_matrix": 4802,
     "route": "fp32",
@@ -618,18 +618,18 @@
   "large_4802_1d": {
    "problem": "one wavelength and direction, both polarisations, complex64, a 0.5 um layer of random 100 nm pixels, through the JSON interface; peak memory of the value alone; (1200, 0) orders, period 10 um",
    "auto": {
-    "value_s": 0.5621056099189445,
-    "value_grad_s": 0.9042239990085363,
-    "peak_gib": 3.642637252807617,
+    "value_s": 0.4657638380303979,
+    "value_grad_s": 0.8029896430089138,
+    "peak_gib": 3.580137252807617,
     "energy_error": 1.3743594837745121e-06,
     "layer_matrix": 4802,
     "route": "fp16",
     "statistic": "value_s: best of the first 3; value_grad_s: best of the first 2"
    },
    "fp32": {
-    "value_s": 1.0828103880630806,
-    "value_grad_s": 1.135905910981819,
-    "peak_gib": 3.1574363708496094,
+    "value_s": 1.080542745999992,
+    "value_grad_s": 1.1411867759888992,
+    "peak_gib": 3.0949363708496094,
     "energy_error": 0.00013972074107659882,
     "layer_matrix": 4802,
     "route": "fp32",
@@ -639,18 +639,18 @@
   "large_7442": {
    "problem": "one wavelength and direction, both polarisations, complex64, a 0.5 um layer of random 100 nm pixels, through the JSON interface; peak memory of the value alone; (30, 30) orders, period 2 um",
    "auto": {
-    "value_s": 0.6858709700172767,
-    "value_grad_s": 0.8044201100710779,
-    "peak_gib": 6.069160461425781,
+    "value_s": 0.4802573670167476,
+    "value_grad_s": 0.5945659879944287,
+    "peak_gib": 6.006450176239014,
     "energy_error": 4.4515662422917046e-07,
     "layer_matrix": 7442,
     "route": "fp16",
     "statistic": "value_s: best of the first 3; value_grad_s: best of the first 2"
    },
    "fp32": {
-    "value_s": 2.6217464070068672,
-    "value_grad_s": 2.6756948300171643,
-    "peak_gib": 7.3980712890625,
+    "value_s": 2.670841504994314,
+    "value_grad_s": 2.726746700005606,
+    "peak_gib": 7.3355712890625,
     "energy_error": 6.280752511322873e-05,
     "layer_matrix": 7442,
     "route": "fp32",
@@ -660,17 +660,17 @@
   "aniso_isotropic_98": {
    "problem": "bench_anisotropic.py: 9 solves (3 wavelengths x 3 directions), both polarisations, complex64, one 0.5 um freeform layer, (3, 3) orders, isotropic",
    "auto": {
-    "value_ms": 9.070041007362306,
-    "value_grad_ms": 21.57992246793583,
-    "error": 7.000386537558967e-06,
+    "value_ms": 9.911008994095027,
+    "value_grad_ms": 20.977770967874676,
+    "error": 7.000386525790603e-06,
     "layer_matrix": 98,
     "route": "value_ms fp32, value_grad_ms fp16",
     "statistic": "median of 10"
    },
    "fp32": {
-    "value_ms": 9.15333500597626,
-    "value_grad_ms": 30.738616944290698,
-    "error": 7.000386537558967e-06,
+    "value_ms": 11.711079016095027,
+    "value_grad_ms": 33.689841482555494,
+    "error": 7.000386525790603e-06,
     "layer_matrix": 98,
     "route": "fp32",
     "statistic": "median of 10"
@@ -679,17 +679,17 @@
   "aniso_isotropic_242": {
    "problem": "bench_anisotropic.py: 9 solves (3 wavelengths x 3 directions), both polarisations, complex64, one 0.5 um freeform layer, (5, 5) orders, isotropic",
    "auto": {
-    "value_ms": 15.706033504102379,
-    "value_grad_ms": 32.401154981926084,
-    "error": 1.3114492166788061e-05,
+    "value_ms": 18.32929698866792,
+    "value_grad_ms": 29.182130499975756,
+    "error": 1.3114492174670644e-05,
     "layer_matrix": 242,
     "route": "value_ms fp32, value_grad_ms fp16",
     "statistic": "median of 10"
    },
    "fp32": {
-    "value_ms": 18.259823031257838,
-    "value_grad_ms": 37.83209848916158,
-    "error": 1.3114492166788061e-05,
+    "value_ms": 19.20435600914061,
+    "value_grad_ms": 42.109746020287275,
+    "error": 1.3114492174670644e-05,
     "layer_matrix": 242,
     "route": "fp32",
     "statistic": "median of 10"
@@ -698,17 +698,17 @@
   "aniso_isotropic_450": {
    "problem": "bench_anisotropic.py: 9 solves (3 wavelengths x 3 directions), both polarisations, complex64, one 0.5 um freeform layer, (7, 7) orders, isotropic",
    "auto": {
-    "value_ms": 17.993366986047477,
-    "value_grad_ms": 34.021214523818344,
-    "error": 3.4221585655691555e-05,
+    "value_ms": 18.70547648286447,
+    "value_grad_ms": 33.868108002934605,
+    "error": 3.422158568711087e-05,
     "layer_matrix": 450,
     "route": "fp16",
     "statistic": "median of 10"
    },
    "fp32": {
-    "value_ms": 31.874580483417958,
-    "value_grad_ms": 52.32252349378541,
-    "error": 3.7976678276541165e-05,
+    "value_ms": 36.05672498815693,
+    "value_grad_ms": 59.697866498027,
+    "error": 3.7976678307960476e-05,
     "layer_matrix": 450,
     "route": "fp32",
     "statistic": "median of 10"
@@ -717,17 +717,17 @@
   "aniso_isotropic_722": {
    "problem": "bench_anisotropic.py: 9 solves (3 wavelengths x 3 directions), both polarisations, complex64, one 0.5 um freeform layer, (9, 9) orders, isotropic",
    "auto": {
-    "value_ms": 27.94829150661826,
-    "value_grad_ms": 45.14397296588868,
-    "error": 1.464311900067905e-06,
+    "value_ms": 28.965753532247618,
+    "value_grad_ms": 44.96296649449505,
+    "error": 1.4643118966262136e-06,
     "layer_matrix": 722,
     "route": "fp16",
     "statistic": "median of 10"
    },
    "fp32": {
-    "value_ms": 58.95160400541499,
-    "value_grad_ms": 77.05821603303775,
-    "error": 2.2622127098470557e-05,
+    "value_ms": 67.2401359770447,
+    "value_grad_ms": 90.5226964969188,
+    "error": 2.2622127102356338e-05,
     "layer_matrix": 722,
     "route": "fp32",
     "statistic": "median of 10"
@@ -736,9 +736,9 @@
   "aniso_in_plane_98": {
    "problem": "bench_anisotropic.py: 9 solves (3 wavelengths x 3 directions), both polarisations, complex64, one 0.5 um freeform layer, (3, 3) orders, in-plane tensor",
    "auto": {
-    "value_ms": 16.026327037252486,
-    "value_grad_ms": 42.20141202677041,
-    "error": 1.0973724605012336e-05,
+    "value_ms": 13.29593948321417,
+    "value_grad_ms": 40.93551199184731,
+    "error": 1.0973724599461221e-05,
     "layer_matrix": 98,
     "route": "fp32",
     "statistic": "median of 10"
@@ -747,9 +747,9 @@
   "aniso_in_plane_242": {
    "problem": "bench_anisotropic.py: 9 solves (3 wavelengths x 3 directions), both polarisations, complex64, one 0.5 um freeform layer, (5, 5) orders, in-plane tensor",
    "auto": {
-    "value_ms": 23.11254554660991,
-    "value_grad_ms": 50.86503451457247,
-    "error": 9.668345706703718e-06,
+    "value_ms": 20.830784022109583,
+    "value_grad_ms": 48.75654002535157,
+    "error": 9.668345709923365e-06,
     "layer_matrix": 242,
     "route": "fp32",
     "statistic": "median of 10"
@@ -758,9 +758,9 @@
   "aniso_in_plane_450": {
    "problem": "bench_anisotropic.py: 9 solves (3 wavelengths x 3 directions), both polarisations, complex64, one 0.5 um freeform layer, (7, 7) orders, in-plane tensor",
    "auto": {
-    "value_ms": 36.34083503857255,
-    "value_grad_ms": 60.56390452431515,
-    "error": 2.869221144052858e-05,
+    "value_ms": 36.756574030732736,
+    "value_grad_ms": 67.2649990010541,
+    "error": 2.8692211438308135e-05,
     "layer_matrix": 450,
     "route": "fp32",
     "statistic": "median of 10"
@@ -769,9 +769,9 @@
   "aniso_in_plane_722": {
    "problem": "bench_anisotropic.py: 9 solves (3 wavelengths x 3 directions), both polarisations, complex64, one 0.5 um freeform layer, (9, 9) orders, in-plane tensor",
    "auto": {
-    "value_ms": 64.47113695321605,
-    "value_grad_ms": 88.88522296911106,
-    "error": 2.0670582049242547e-05,
+    "value_ms": 67.28736599325202,
+    "value_grad_ms": 96.89289049129002,
+    "error": 2.0670582056792064e-05,
     "layer_matrix": 722,
     "route": "fp32",
     "statistic": "median of 10"
@@ -780,53 +780,49 @@
   "aniso_full_98": {
    "problem": "bench_anisotropic.py: 9 solves (3 wavelengths x 3 directions), both polarisations, complex64, one 0.5 um freeform layer, (3, 3) orders, full tensor",
    "auto": {
-    "value_ms": 17.22755201626569,
-    "value_grad_ms": 33.69477699743584,
-    "eigendecomposition_value_ms": 228.79554505925626,
-    "error": 1.0435401853636783e-05,
+    "value_ms": 14.824434038018808,
+    "value_grad_ms": 34.02757499134168,
+    "eigendecomposition_value_ms": 233.11494599329308,
+    "error": 1.0316192567416671e-05,
     "layer_matrix": 196,
     "route": "fp32",
-    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1",
-    "eigendecomposition_torch": "2.16.0+cu132"
+    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1"
    }
   },
   "aniso_full_242": {
    "problem": "bench_anisotropic.py: 9 solves (3 wavelengths x 3 directions), both polarisations, complex64, one 0.5 um freeform layer, (5, 5) orders, full tensor",
    "auto": {
-    "value_ms": 29.441779479384422,
-    "value_grad_ms": 49.17816194938496,
-    "eigendecomposition_value_ms": 570.2629750594497,
-    "error": 2.042589856088295e-05,
+    "value_ms": 27.301903493935242,
+    "value_grad_ms": 47.41205446771346,
+    "eigendecomposition_value_ms": 578.2380229793489,
+    "error": 2.042589856376953e-05,
     "layer_matrix": 484,
     "route": "fp32",
-    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1",
-    "eigendecomposition_torch": "2.16.0+cu132"
+    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1"
    }
   },
   "aniso_full_450": {
    "problem": "bench_anisotropic.py: 9 solves (3 wavelengths x 3 directions), both polarisations, complex64, one 0.5 um freeform layer, (7, 7) orders, full tensor",
    "auto": {
-    "value_ms": 50.140530976932496,
-    "value_grad_ms": 73.35409650113434,
-    "eigendecomposition_value_ms": 1173.2468429254368,
-    "error": 1.7653603979761456e-05,
+    "value_ms": 47.37036052392796,
+    "value_grad_ms": 68.99783850531094,
+    "eigendecomposition_value_ms": 1191.1429609754123,
+    "error": 1.824965042551696e-05,
     "layer_matrix": 900,
     "route": "fp32",
-    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1",
-    "eigendecomposition_torch": "2.16.0+cu132"
+    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1"
    }
   },
   "aniso_full_722": {
    "problem": "bench_anisotropic.py: 9 solves (3 wavelengths x 3 directions), both polarisations, complex64, one 0.5 um freeform layer, (9, 9) orders, full tensor",
    "auto": {
-    "value_ms": 125.97627402283251,
-    "value_grad_ms": 157.71681105252355,
-    "eigendecomposition_value_ms": 2224.860704038292,
-    "error": 4.086020180216199e-05,
+    "value_ms": 120.01107347896323,
+    "value_grad_ms": 150.42167701176368,
+    "eigendecomposition_value_ms": 2250.5270449910313,
+    "error": 4.08602018057147e-05,
     "layer_matrix": 1444,
     "route": "fp32",
-    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1",
-    "eigendecomposition_torch": "2.16.0+cu132"
+    "statistic": "value_ms: median of 10; value_grad_ms: median of 10; eigendecomposition_value_ms: best of the first 1"
    }
   }
  }
