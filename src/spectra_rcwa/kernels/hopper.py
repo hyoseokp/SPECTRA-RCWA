@@ -26,8 +26,10 @@ extern "C" __global__ void gemm(const u32* __restrict__ A0, const u32* __restric
                                 int lda, int ldb, int ldd, int ldc, int sa, int sb_, int sd, int sc_, double alpha_, double beta_, double gamma_)
 {
     const float alpha = (float)alpha_, beta = (float)beta_, gamma = (float)gamma_;
-    __shared__ __align__(1024) u32 SA[ST][NR * KC];                       // 128-byte swizzle: the 32 terms of a row are one line of shared memory
-    __shared__ __align__(16) u32 SB[ST][KC * SBS];
+    // ST stages of A, 128-byte swizzle: the 32 terms of a row are one line of shared memory; behind them ST stages of B.  The size is given at launch: the compilers of CUDA 12.8 and 12.9 allow a kernel
+    // for sm_90a 48 KB of static shared memory, and this one takes up to 144
+    extern __shared__ __align__(1024) u32 SA[][NR * KC];
+    u32 (*const SB)[KC * SBS] = (u32 (*)[KC * SBS])SA[ST];
     const int nbm = (m + NR - 1) / NR, nbn = (n + NB - 1) / NB, item = blockIdx.x / (nbm * nbn), part = blockIdx.x % (nbm * nbn);
     const int r0 = (part % nbm) * NR, c0 = (part / nbm) * NB;
     const u32* A = A0 + (long long)ia[item] * sa + (long long)r0 * lda; const u32* B = B0 + (long long)ib[item] * sb_ + c0;
@@ -108,7 +110,7 @@ def shape(m, n):
 
 
 def kernel(head, m, n):
-    """The kernel for products of m x n cells with its (NR, WG), or None where the compiler refuses it or this GPU cannot launch it.  ``head``: the conversions of :mod:`half`."""
+    """(kernel, NR, WG, bytes of shared memory to launch it with) for products of m x n cells, or None where the compiler refuses it or this GPU cannot launch it.  ``head``: the conversions of :mod:`half`."""
     if torch.cuda.get_device_capability() != (9, 0):                      # code for sm_90a runs on compute capability 9.0 alone, not on later ones
         return None
     nr, wg = shape(m, n)
@@ -116,9 +118,11 @@ def kernel(head, m, n):
         threads = ctypes.c_int()
         try:
             k = compile_kernel(f"#define NR {nr}\n#define WG {wg}\n#define KC 32\n#define ST 4\n" + head + _source(nr), "gemm", compute_capability="90a", nvcc_options=["--use_fast_math"])
-        except RuntimeError:                                              # the compilers of CUDA 12.8 and 12.9 allow a kernel 48 KB of static shared memory; this one takes 104 to 144
+        except RuntimeError:
             k = None
+        shared = 4 * 4 * 32 * (nr + 32 * wg + 8)                          # bytes: ST stages, each NR rows of KC elements of A and KC rows of SBS elements of B
         if hasattr(k, "function"):                                        # the most threads of a block, less than asked for if a compiler gives a thread more than 128 registers
             _library().cuFuncGetAttribute(ctypes.byref(threads), 0, k.function)
-        _CACHE[nr, wg] = (k, nr, wg) if threads.value >= 128 * wg else None
+            _library().cuFuncSetAttribute(k.function, 8, shared)          # CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, which is 48 KB unless set
+        _CACHE[nr, wg] = (k, nr, wg, shared) if threads.value >= 128 * wg else None
     return _CACHE[nr, wg]

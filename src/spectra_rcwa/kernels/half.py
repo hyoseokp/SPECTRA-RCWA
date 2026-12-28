@@ -486,11 +486,11 @@ def gemm(a, b, out=None, alpha=1.0, plus=None, beta=1.0, gamma=0.0, ia=None, ib=
     (lda, sa), (ldb, sb), (ldd, sd), (ldc, sc) = map(_layout, (a, b, d, out))
     fast = hopper.kernel(_HEAD, m, n) if min(m, n) > LARGE_FROM else None
     if fast:
-        launch, mb, nb, threads = fast[0], fast[1], 32 * fast[2], 128 * fast[2]
+        launch, mb, nb, threads, shared = fast[0], fast[1], 32 * fast[2], 128 * fast[2], fast[3]
     else:
         t = _TILES[0 if min(m, n) > LARGE_FROM else 1]
-        launch, mb, nb, threads = kernel("gemm", _MMA + _GEMM, **t), 8 * t["MT"] * t["WM"], 8 * t["NT"] * t["WN"], 32 * t["WM"] * t["WN"]
-    launch(grid=(((m + mb - 1) // mb) * ((n + nb - 1) // nb) * n_b, 1, 1), block=(threads, 1, 1),
+        launch, mb, nb, threads, shared = kernel("gemm", _MMA + _GEMM, **t), 8 * t["MT"] * t["WM"], 8 * t["NT"] * t["WN"], 32 * t["WM"] * t["WN"], 0
+    launch(grid=(((m + mb - 1) // mb) * ((n + nb - 1) // nb) * n_b, 1, 1), block=(threads, 1, 1), shared_mem=shared,
         args=[a, b, d, out, _count(n_b) if ia is None else ia, _count(n_b) if ib is None else ib, m, k, n, lda, ldb, ldd, ldc, sa, sb, sd, sc,
               float(alpha), 0.0 if plus is None else float(beta), float(gamma)])
     return out
